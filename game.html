@@ -8,46 +8,47 @@
   <!-- Open Graph / WhatsApp Preview -->
   <meta property="og:type" content="website" />
   <meta property="og:title" content="Missão Natal Químico — Desafio da Equipe! 🎄⚗️" />
-  <meta property="og:description" content="8 fases de Química e Engenharia Química com os bonequinhos de Natal. Será que você derrota o Dr. Divergência Numérica?" />
+  <meta property="og:description" content="Aventura 2D estilo Mario + Pokémon RPG + Street Fighter com 8 temas e 32 desafios de Química e Eng. Química!" />
   <meta property="og:image" content="assets/og-preview.jpg" />
   <meta name="twitter:card" content="summary_large_image" />
   <meta name="twitter:title" content="Missão Natal Químico — Desafio da Equipe! 🎄⚗️" />
-  <meta name="twitter:description" content="8 fases de Química e Engenharia Química com os bonequinhos de Natal!" />
+  <meta name="twitter:description" content="Escolha seu tema, jogue a fase 2D e derrote os chefes com poderes especiais!" />
   <meta name="twitter:image" content="assets/og-preview.jpg" />
   <meta name="theme-color" content="#050b1a" />
 
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Nunito:wght@600;700;800&family=Playfair+Display:ital,wght@0,700;1,700&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Nunito:wght@600;700;800;900&family=Playfair+Display:ital,wght@0,700;1,700&display=swap" rel="stylesheet" />
 
   <link rel="stylesheet" href="css/game.css" />
 </head>
 <body>
   <canvas id="bgCanvas" aria-hidden="true"></canvas>
 
-  <!-- ==================== TITLE SCREEN ==================== -->
+  <!-- ==================== 1. TITLE / AVATAR PICKER ==================== -->
   <section id="titleScreen" class="screen active">
     <div class="container">
       <div class="title-badge">🎄 Edição Especial · Equipe de Química ⚗️</div>
       <h1 class="game-title gold-serif">Missão Natal Químico</h1>
       <p class="game-subtitle">
-        Escolha seu bonequinho e enfrente soldados e chefes das 8 áreas da Química e Engenharia Química!
+        Aventura 2D com fase estilo <strong>Mario</strong>, batalha RPG <strong>Pokémon</strong> e golpes especiais <strong>Street Fighter</strong>!
       </p>
 
       <div class="picker-card">
-        <p class="picker-label">✨ Escolha seu personagem (sem nomes!) ✨</p>
+        <p class="picker-label">✨ Escolha seu professor(a) (sem nomes!) ✨</p>
         <div class="avatar-grid" id="avatarPicker"></div>
       </div>
 
       <div class="title-meta">
-        <span class="meta-chip">🧪 8 Fases</span>
-        <span class="meta-chip">👑 8 Chefes</span>
-        <span class="meta-chip">🧩 Puzzles &amp; Combate</span>
+        <span class="meta-chip">🗺️ 8 Temas Livres</span>
+        <span class="meta-chip">🏃 Fase 2D</span>
+        <span class="meta-chip">🧪 32 Desafios</span>
+        <span class="meta-chip">⚡ Super Combo</span>
       </div>
 
       <div class="title-actions">
-        <button id="startGameBtn" class="btn btn-primary" type="button">
-          🚀 Começar Aventura!
+        <button id="goHubBtn" class="btn btn-primary" type="button">
+          🗺️ Escolher Tema &amp; Jogar!
         </button>
         <a href="index.html" class="btn btn-ghost">
           🎄 Voltar ao Cartão de Natal
@@ -56,125 +57,232 @@
     </div>
   </section>
 
-  <!-- ==================== PLAY SCREEN ==================== -->
+  <!-- ==================== 2. TOPIC SELECTOR HUB ==================== -->
+  <section id="hubScreen" class="screen">
+    <div class="container">
+      <div class="hub-profile">
+        <img id="hubAvatarImg" class="hub-avatar" src="assets/avatars/prof_9.jpg" alt="Seu personagem" />
+        <div class="hub-info">
+          <div class="hub-row">
+            <span class="hub-lvl" id="hubLvlText">Nv. 1</span>
+            <span class="hub-stats">⭐ <span id="hubScore">0</span> · 🏆 <span id="hubCleared">0/8</span></span>
+          </div>
+          <div class="xp-track">
+            <div id="hubXpFill" class="xp-fill" style="width: 0%"></div>
+          </div>
+        </div>
+        <button id="hubBackTitleBtn" class="btn btn-ghost hub-mini-btn" type="button" title="Trocar bonequinho">👤</button>
+      </div>
+
+      <h2 class="hub-title gold-serif">Escolha o Tema</h2>
+      <p class="hub-sub">Cada mundo evolui do <strong>Fácil → Médio → Chefe (2 golpes!)</strong>. Escolha qualquer disciplina para começar!</p>
+
+      <div class="hub-grid" id="hubGrid"></div>
+
+      <div class="hub-footer-actions">
+        <a href="index.html" class="btn btn-ghost">🎄 Voltar ao Cartão</a>
+      </div>
+    </div>
+  </section>
+
+  <!-- ==================== 3. MARIO 2D PLATFORMER SCREEN ==================== -->
+  <section id="marioScreen" class="screen">
+    <div class="container">
+      <div class="hud-bar">
+        <button id="marioHubBtn" class="hud-pill" type="button">🗺️ Temas</button>
+        <div class="hud-pill" id="marioTopicPill">🧪 Orgânica</div>
+        <div class="hud-right">
+          <div class="hud-pill">⭐ <span id="marioScore">0</span></div>
+          <div class="hud-pill">⚡ <span id="marioSuper">50%</span></div>
+        </div>
+      </div>
+
+      <div class="mario-status-bar">
+        <span id="marioCheckpointText">Inimigos derrotados: 0/3</span>
+        <button id="skipToBattleBtn" class="skip-btn" type="button">⚔️ Ir direto à batalha</button>
+      </div>
+
+      <div class="mario-wrap" id="marioWrap">
+        <canvas id="marioCanvas" aria-label="Fase 2D estilo Mario"></canvas>
+        <!-- HTML avatar head synced over running/jumping canvas body (no CORS taint) -->
+        <div id="marioHeroHead" class="mario-hero-head">
+          <img id="marioHeroHeadImg" src="assets/avatars/prof_9.jpg" alt="Herói correndo" />
+        </div>
+        <div id="marioEncounterFlash" class="encounter-flash" aria-hidden="true">⚠️ BATALHA!</div>
+      </div>
+
+      <p class="mario-hint">Pegue moléculas (+10% ⚡) e bata nos blocos <strong>?</strong> por baixo! Alcance cada inimigo para batalhar.</p>
+
+      <!-- Mobile Ergonomic Touch D-Pad -->
+      <div class="touch-controls">
+        <div class="dpad-left">
+          <button id="padLeft" class="pad-btn" type="button" aria-label="Mover para esquerda">◀️</button>
+          <button id="padRight" class="pad-btn" type="button" aria-label="Mover para direita">▶️</button>
+        </div>
+        <button id="padJump" class="pad-btn jump-btn" type="button" aria-label="Pular">⬆️ PULAR</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- ==================== 4. POKÉMON RPG + STREET FIGHTER ARENA ==================== -->
   <section id="playScreen" class="screen">
     <div class="container">
-      <!-- Top HUD -->
-      <div class="hud-bar">
-        <button id="mapBtn" class="hud-pill" type="button" title="Mapa das Fases">
-          🗺️ <span id="hudStage">1/8</span>
-        </button>
-        <div class="hud-pill hud-hearts" id="hudHearts" aria-label="Vidas">❤️❤️❤️❤️❤️</div>
-        <div class="hud-right">
-          <div class="hud-pill">
-            ⭐ <span id="hudScore">0</span>
-            <span id="hudCombo" class="combo-badge"></span>
+      <!-- STICKY TOP: HUD + ARENA ALWAYS VISIBLE EVEN ON LONG ANSWERS! -->
+      <div class="battle-sticky">
+        <div class="hud-bar">
+          <button id="mapBtn" class="hud-pill" type="button" title="Escolher Tema">
+            🗺️ <span id="hudStage">1/8</span>
+          </button>
+          <div class="hud-pill" id="hudLvl">Nv.1</div>
+          <div class="hud-pill hud-hearts" id="hudHearts" aria-label="Vidas">❤️❤️❤️❤️❤️</div>
+          <div class="hud-right">
+            <div class="hud-pill">
+              ⭐ <span id="hudScore">0</span>
+              <span id="hudCombo" class="combo-badge"></span>
+            </div>
+            <button id="audioBtn" class="hud-pill hud-audio" type="button" aria-label="Som">🔊</button>
           </div>
-          <button id="audioBtn" class="hud-pill hud-audio" type="button" aria-label="Som">🔊</button>
+        </div>
+
+        <!-- 2D Street Fighter Battle Arena -->
+        <div class="arena-wrap" id="arenaWrap">
+          <canvas id="battleCanvas" aria-label="Arena de batalha 2D estilo Street Fighter"></canvas>
+
+          <!-- Softened radial speed-lines flash so Boss stays visible! -->
+          <div id="superFlash" class="super-flash" aria-hidden="true"></div>
+
+          <!-- Classic Street Fighter Top Life Bars + VS + Super Gauge -->
+          <div class="arena-hud">
+            <div class="fighter-hud left">
+              <div class="hp-box arcade">
+                <div class="hp-label">
+                  <span>P1 · HERÓI</span>
+                  <span id="heroHpText">5/5</span>
+                </div>
+                <div class="hp-track arcade-track">
+                  <div id="heroHpTrail" class="hp-trail" style="width: 100%"></div>
+                  <div id="heroHpFill" class="hp-fill arcade-hero" style="width: 100%"></div>
+                </div>
+              </div>
+              <div class="super-meter" id="superMeter">
+                <span class="super-tag">⚡ SUPER</span>
+                <div class="super-track">
+                  <div id="superFill" class="super-fill" style="width: 50%"></div>
+                </div>
+                <span id="superText" class="super-pct">50%</span>
+              </div>
+            </div>
+
+            <div id="vsBadge" class="vs-badge" aria-hidden="true">VS</div>
+
+            <div class="fighter-hud right">
+              <div class="hp-box arcade" id="enemyHpBox">
+                <div class="hp-label enemy-label" id="enemyHpLabel">
+                  <span id="enemyHpText">1/1</span>
+                  <span id="enemyTypeShort">SOLDADO</span>
+                </div>
+                <div class="hp-track arcade-track mirrored">
+                  <div id="enemyHpTrail" class="hp-trail" style="width: 100%"></div>
+                  <div id="enemyHpFill" class="hp-fill arcade-soldier" style="width: 100%"></div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Player cartoon head anchored over canvas martial-arts body -->
+          <div id="heroSprite" class="hero-sprite hero-idle">
+            <div class="hero-ring">
+              <img id="heroAvatarImg" src="assets/avatars/prof_9.jpg" alt="Seu personagem" />
+            </div>
+          </div>
+
+          <!-- Optional Professor Boss head overlay (shown when stage.bossAvatarId != null) -->
+          <div id="bossSprite" class="boss-sprite" style="display: none;">
+            <span class="boss-crown-overlay">👑</span>
+            <div class="boss-ring">
+              <img id="bossAvatarImg" src="" alt="Professor Chefe" />
+            </div>
+          </div>
+
+          <!-- Arcade Callout Banner -->
+          <div id="arcadeBanner" class="arcade-banner" aria-live="polite"></div>
+
+          <div id="arenaStageTag" class="arena-stage-tag">Fase 1 · Química Orgânica</div>
         </div>
       </div>
 
-      <!-- 2D Street Fighter Battle Arena -->
-      <div class="arena-wrap" id="arenaWrap">
-        <canvas id="battleCanvas" aria-label="Arena de batalha 2D estilo Street Fighter"></canvas>
-
-        <!-- Anime speed-lines flash for Super Specials -->
-        <div id="superFlash" class="super-flash" aria-hidden="true"></div>
-
-        <!-- Classic Street Fighter Top Life Bars + VS + Super Gauge -->
-        <div class="arena-hud">
-          <div class="fighter-hud left">
-            <div class="hp-box arcade">
-              <div class="hp-label">
-                <span>P1 · HERÓI</span>
-                <span id="heroHpText">5/5</span>
-              </div>
-              <div class="hp-track arcade-track">
-                <div id="heroHpTrail" class="hp-trail" style="width: 100%"></div>
-                <div id="heroHpFill" class="hp-fill arcade-hero" style="width: 100%"></div>
-              </div>
-            </div>
-            <div class="super-meter" id="superMeter">
-              <span class="super-tag">⚡ SUPER</span>
-              <div class="super-track">
-                <div id="superFill" class="super-fill" style="width: 50%"></div>
-              </div>
-              <span id="superText" class="super-pct">50%</span>
-            </div>
-          </div>
-
-          <div id="vsBadge" class="vs-badge" aria-hidden="true">VS</div>
-
-          <div class="fighter-hud right">
-            <div class="hp-box arcade" id="enemyHpBox">
-              <div class="hp-label enemy-label" id="enemyHpLabel">
-                <span id="enemyHpText">1/1</span>
-                <span id="enemyTypeShort">SOLDADO</span>
-              </div>
-              <div class="hp-track arcade-track mirrored">
-                <div id="enemyHpTrail" class="hp-trail" style="width: 100%"></div>
-                <div id="enemyHpFill" class="hp-fill arcade-soldier" style="width: 100%"></div>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        <!-- Player cartoon head anchored over canvas martial-arts body -->
-        <div id="heroSprite" class="hero-sprite hero-idle">
-          <div class="hero-ring">
-            <img id="heroAvatarImg" src="assets/avatars/prof_9.jpg" alt="Seu personagem" />
-          </div>
-        </div>
-
-        <!-- Arcade Callout Banner (FIGHT! / Move Name / SUPER COMBO! / K.O.!) -->
-        <div id="arcadeBanner" class="arcade-banner" aria-live="polite"></div>
-
-        <div id="arenaStageTag" class="arena-stage-tag">Fase 1 · Química Orgânica</div>
-      </div>
-
-      <!-- Question / Puzzle Panel -->
+      <!-- Scrollable RPG Battle Box below sticky arena -->
       <div class="quest-card">
         <div class="quest-header">
-          <span id="enemyBadge" class="enemy-badge soldier">⚔️ Soldado</span>
+          <span id="enemyBadge" class="enemy-badge soldier">🟢 Soldado 1 · Fácil</span>
           <span id="stageTopic" class="stage-topic">🧪 Química Orgânica</span>
         </div>
-        <h2 id="enemyName" class="enemy-name">Boneco de Neve Eletrofílico</h2>
-        <p id="questText" class="quest-text"></p>
+        <h2 id="enemyName" class="enemy-name">Aprendiz Nucleófilo</h2>
 
-        <!-- Interactive Super Special Activation Bar -->
-        <button id="superBtn" class="super-btn" type="button" style="display: none;">
-          ⚡ ATIVAR SUPER ESPECIAL! (Elimina 2 erradas + Ultra Golpe!)
-        </button>
-
-        <!-- Multiple Choice Container -->
-        <div id="optionsList" class="options-list"></div>
-
-        <!-- Sequence Puzzle Container -->
-        <div id="seqArea" style="display: none;">
-          <p class="seq-hint">Toque nas etapas abaixo na ordem correta (toque em um slot preenchido para remover):</p>
-          <div id="seqSlots" class="seq-slots"></div>
-          <div id="seqPool" class="seq-pool"></div>
-          <div class="seq-actions">
-            <button id="seqClearBtn" class="btn btn-ghost" type="button">↩️ Limpar</button>
-            <button id="seqCheckBtn" class="btn btn-gold" type="button" disabled>⚡ Atacar!</button>
-          </div>
+        <!-- Pokémon-style 2x2 Command Menu -->
+        <div id="pokeMenu" class="poke-menu">
+          <button id="cmdAttack" class="poke-btn atk" type="button">
+            <span>⚔️ ATACAR</span>
+            <small>Responder desafio</small>
+          </button>
+          <button id="cmdSpecial" class="poke-btn spc" type="button">
+            <span>⚡ ESPECIAL</span>
+            <small id="cmdSpecialSub">Carregar até 100%</small>
+          </button>
+          <button id="cmdHint" class="poke-btn hnt" type="button">
+            <span>🧪 DICA (<span id="hintCount">3</span>)</span>
+            <small>Poção do saber</small>
+          </button>
+          <button id="cmdRun" class="poke-btn run" type="button">
+            <span>🗺️ TEMAS</span>
+            <small>Trocar matéria</small>
+          </button>
         </div>
 
-        <!-- Feedback Box -->
-        <div id="feedbackBox" class="feedback-box" role="status">
-          <p id="feedbackTitle" class="feedback-title"></p>
-          <p id="feedbackText" class="feedback-text"></p>
-          <button id="nextBtn" class="btn btn-primary" type="button">Avançar ➡️</button>
+        <!-- Hint Callout (appears when using Potion) -->
+        <div id="hintBox" class="hint-box" style="display: none;">
+          <strong>🧪 Dica da Poção:</strong> <span id="hintText"></span>
+        </div>
+
+        <!-- Question / Puzzle Panel -->
+        <div id="questionPanel" style="display: none;">
+          <p id="questText" class="quest-text"></p>
+
+          <!-- Interactive Super Special Activation Bar -->
+          <button id="superBtn" class="super-btn" type="button" style="display: none;">
+            ⚡ ATIVAR SUPER ESPECIAL! (Elimina 2 erradas + Ultra Golpe!)
+          </button>
+
+          <!-- Multiple Choice Container -->
+          <div id="optionsList" class="options-list"></div>
+
+          <!-- Sequence Puzzle Container -->
+          <div id="seqArea" style="display: none;">
+            <p class="seq-hint">Toque nas etapas abaixo na ordem correta (toque em um slot preenchido para remover):</p>
+            <div id="seqSlots" class="seq-slots"></div>
+            <div id="seqPool" class="seq-pool"></div>
+            <div class="seq-actions">
+              <button id="seqClearBtn" class="btn btn-ghost" type="button">↩️ Limpar</button>
+              <button id="seqCheckBtn" class="btn btn-gold" type="button" disabled>⚡ Atacar!</button>
+            </div>
+          </div>
+
+          <!-- Feedback Box -->
+          <div id="feedbackBox" class="feedback-box" role="status">
+            <p id="feedbackTitle" class="feedback-title"></p>
+            <p id="feedbackText" class="feedback-text"></p>
+            <button id="nextBtn" class="btn btn-primary" type="button">Avançar ➡️</button>
+          </div>
         </div>
       </div>
     </div>
   </section>
 
-  <!-- ==================== VICTORY SCREEN ==================== -->
+  <!-- ==================== 5. FULL VICTORY SCREEN (ALL 8 WORLDS) ==================== -->
   <section id="victoryScreen" class="screen">
     <div class="container">
       <div class="victory-card">
-        <div class="title-badge">🏆 Missão Concluída · 8/8 Fases!</div>
+        <div class="title-badge">🏆 Campeão de Todos os 8 Temas!</div>
         <div class="crown-avatar">
           <span class="crown-icon">👑</span>
           <img id="victoryAvatarImg" src="assets/avatars/prof_9.jpg" alt="Campeão de Natal" />
@@ -193,12 +301,12 @@
           </div>
           <div class="stat-chip">
             <div id="statStages" class="stat-val">8/8</div>
-            <div class="stat-lbl">Fases</div>
+            <div class="stat-lbl">Temas</div>
           </div>
         </div>
 
         <p class="victory-msg">
-          Parabéns por vencer todos os soldados e chefes — de SN2 até FTCS!
+          Parabéns por vencer todas as 32 questões e todos os 8 Chefes — de S<sub>N</sub>2 até Crank-Nicolson!
           Desejo um Natal iluminado, cheio de saúde, paz e ótimas reações em 2027 para toda a equipe top de Química!
         </p>
         <span class="victory-sign gold-serif">João Paulo</span>
@@ -208,8 +316,8 @@
             📋 Copiar resultado pro WhatsApp
           </button>
           <div id="copyToast" class="copy-toast"></div>
-          <button id="playAgainBtn" class="btn btn-gold" type="button">
-            🔄 Jogar Novamente
+          <button id="victoryHubBtn" class="btn btn-gold" type="button">
+            🗺️ Voltar ao Mapa de Temas
           </button>
           <a href="index.html" class="btn btn-ghost">
             🎄 Voltar ao Cartão de Natal
@@ -219,13 +327,31 @@
     </div>
   </section>
 
-  <!-- ==================== STAGE MAP MODAL ==================== -->
-  <div id="mapModal" class="modal" role="dialog" aria-modal="true" aria-hidden="true">
+  <!-- ==================== WORLD CLEAR MODAL ==================== -->
+  <div id="worldClearModal" class="modal" role="dialog" aria-modal="true" aria-hidden="true">
     <div class="modal-card">
-      <h2 class="modal-title gold-serif">Mapa das 8 Fases</h2>
-      <p class="modal-sub">Toque em qualquer fase para viajar direto até ela!</p>
-      <div id="mapGrid" class="map-grid"></div>
-      <button id="mapCloseBtn" class="btn btn-ghost" type="button">Fechar</button>
+      <h2 class="modal-title gold-serif" id="wcTitle">Tema Concluído!</h2>
+      <p class="modal-sub" id="wcSub">Você derrotou todos os desafios desta disciplina!</p>
+      <div class="stats-row" style="margin-bottom: 14px;">
+        <div class="stat-chip">
+          <div id="wcXp" class="stat-val">+120</div>
+          <div class="stat-lbl">XP Ganho</div>
+        </div>
+        <div class="stat-chip">
+          <div id="wcScore" class="stat-val">0</div>
+          <div class="stat-lbl">Pontos</div>
+        </div>
+        <div class="stat-chip">
+          <div id="wcDone" class="stat-val">1/8</div>
+          <div class="stat-lbl">Temas</div>
+        </div>
+      </div>
+      <div class="victory-actions">
+        <button id="wcHubBtn" class="btn btn-primary" type="button">🗺️ Escolher Outro Tema</button>
+        <button id="wcShareBtn" class="btn btn-gold" type="button">📋 Copiar resultado pro WhatsApp</button>
+        <div id="wcCopyToast" class="copy-toast"></div>
+        <button id="wcReplayBtn" class="btn btn-ghost" type="button">🔄 Repetir este Tema</button>
+      </div>
     </div>
   </div>
 
@@ -234,15 +360,16 @@
     <div class="modal-card">
       <h2 class="modal-title gold-serif">Bateria Térmica Baixa!</h2>
       <p class="modal-sub">
-        O frio do laboratório drenou seus corações! Recarregue sua energia e tente novamente esta fase.
+        O frio do laboratório drenou seus corações! Recarregue sua energia e tente novamente esta batalha.
       </p>
       <button id="refillBtn" class="btn btn-crimson" type="button" style="width: 100%; margin-bottom: 10px;">
         ❄️⚡ Recarregar 5 Corações
       </button>
-      <button id="retryMapBtn" class="btn btn-ghost" type="button">🗺️ Abrir Mapa</button>
+      <button id="retryMapBtn" class="btn btn-ghost" type="button">🗺️ Escolher Outro Tema</button>
     </div>
   </div>
 
+  <script src="js/questions.js"></script>
   <script src="js/game.js"></script>
 </body>
 </html>
