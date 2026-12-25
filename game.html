@@ -1,0 +1,221 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <title>Missão Natal Químico 🎄⚗️</title>
+
+  <!-- Open Graph / WhatsApp Preview -->
+  <meta property="og:type" content="website" />
+  <meta property="og:title" content="Missão Natal Químico — Desafio da Equipe! 🎄⚗️" />
+  <meta property="og:description" content="8 fases de Química e Engenharia Química com os bonequinhos de Natal. Será que você derrota o Dr. Divergência Numérica?" />
+  <meta property="og:image" content="assets/og-preview.jpg" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="Missão Natal Químico — Desafio da Equipe! 🎄⚗️" />
+  <meta name="twitter:description" content="8 fases de Química e Engenharia Química com os bonequinhos de Natal!" />
+  <meta name="twitter:image" content="assets/og-preview.jpg" />
+  <meta name="theme-color" content="#050b1a" />
+
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Nunito:wght@600;700;800&family=Playfair+Display:ital,wght@0,700;1,700&display=swap" rel="stylesheet" />
+
+  <link rel="stylesheet" href="css/game.css" />
+</head>
+<body>
+  <canvas id="bgCanvas" aria-hidden="true"></canvas>
+
+  <!-- ==================== TITLE SCREEN ==================== -->
+  <section id="titleScreen" class="screen active">
+    <div class="container">
+      <div class="title-badge">🎄 Edição Especial · Equipe de Química ⚗️</div>
+      <h1 class="game-title gold-serif">Missão Natal Químico</h1>
+      <p class="game-subtitle">
+        Escolha seu bonequinho e enfrente soldados e chefes das 8 áreas da Química e Engenharia Química!
+      </p>
+
+      <div class="picker-card">
+        <p class="picker-label">✨ Escolha seu personagem (sem nomes!) ✨</p>
+        <div class="avatar-grid" id="avatarPicker"></div>
+      </div>
+
+      <div class="title-meta">
+        <span class="meta-chip">🧪 8 Fases</span>
+        <span class="meta-chip">👑 8 Chefes</span>
+        <span class="meta-chip">🧩 Puzzles &amp; Combate</span>
+      </div>
+
+      <div class="title-actions">
+        <button id="startGameBtn" class="btn btn-primary" type="button">
+          🚀 Começar Aventura!
+        </button>
+        <a href="index.html" class="btn btn-ghost">
+          🎄 Voltar ao Cartão de Natal
+        </a>
+      </div>
+    </div>
+  </section>
+
+  <!-- ==================== PLAY SCREEN ==================== -->
+  <section id="playScreen" class="screen">
+    <div class="container">
+      <!-- Top HUD -->
+      <div class="hud-bar">
+        <button id="mapBtn" class="hud-pill" type="button" title="Mapa das Fases">
+          🗺️ <span id="hudStage">1/8</span>
+        </button>
+        <div class="hud-pill hud-hearts" id="hudHearts" aria-label="Vidas">❤️❤️❤️❤️❤️</div>
+        <div class="hud-right">
+          <div class="hud-pill">
+            ⭐ <span id="hudScore">0</span>
+            <span id="hudCombo" class="combo-badge"></span>
+          </div>
+          <button id="audioBtn" class="hud-pill hud-audio" type="button" aria-label="Som">🔊</button>
+        </div>
+      </div>
+
+      <!-- 2D Battle Arena -->
+      <div class="arena-wrap">
+        <canvas id="battleCanvas" aria-label="Arena de batalha 2D"></canvas>
+
+        <div class="arena-hud">
+          <div class="hp-box">
+            <div class="hp-label">
+              <span>HERÓI</span>
+              <span id="heroHpText">5/5</span>
+            </div>
+            <div class="hp-track">
+              <div id="heroHpFill" class="hp-fill hero" style="width: 100%"></div>
+            </div>
+          </div>
+
+          <div class="hp-box" id="enemyHpBox">
+            <div class="hp-label" id="enemyHpLabel">
+              <span id="enemyTypeShort">SOLDADO</span>
+              <span id="enemyHpText">1/1</span>
+            </div>
+            <div class="hp-track">
+              <div id="enemyHpFill" class="hp-fill soldier" style="width: 100%"></div>
+            </div>
+          </div>
+        </div>
+
+        <div id="heroSprite" class="hero-sprite hero-idle">
+          <div class="hero-ring">
+            <img id="heroAvatarImg" src="assets/avatars/prof_9.jpg" alt="Seu personagem" />
+          </div>
+          <div class="hero-shadow"></div>
+        </div>
+
+        <div id="arenaStageTag" class="arena-stage-tag">Fase 1 · Química Orgânica</div>
+      </div>
+
+      <!-- Question / Puzzle Panel -->
+      <div class="quest-card">
+        <div class="quest-header">
+          <span id="enemyBadge" class="enemy-badge soldier">⚔️ Soldado</span>
+          <span id="stageTopic" class="stage-topic">🧪 Química Orgânica</span>
+        </div>
+        <h2 id="enemyName" class="enemy-name">Boneco de Neve Eletrofílico</h2>
+        <p id="questText" class="quest-text"></p>
+
+        <!-- Multiple Choice Container -->
+        <div id="optionsList" class="options-list"></div>
+
+        <!-- Sequence Puzzle Container -->
+        <div id="seqArea" style="display: none;">
+          <p class="seq-hint">Toque nas etapas abaixo na ordem correta (toque em um slot preenchido para remover):</p>
+          <div id="seqSlots" class="seq-slots"></div>
+          <div id="seqPool" class="seq-pool"></div>
+          <div class="seq-actions">
+            <button id="seqClearBtn" class="btn btn-ghost" type="button">↩️ Limpar</button>
+            <button id="seqCheckBtn" class="btn btn-gold" type="button" disabled>⚡ Atacar!</button>
+          </div>
+        </div>
+
+        <!-- Feedback Box -->
+        <div id="feedbackBox" class="feedback-box" role="status">
+          <p id="feedbackTitle" class="feedback-title"></p>
+          <p id="feedbackText" class="feedback-text"></p>
+          <button id="nextBtn" class="btn btn-primary" type="button">Avançar ➡️</button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ==================== VICTORY SCREEN ==================== -->
+  <section id="victoryScreen" class="screen">
+    <div class="container">
+      <div class="victory-card">
+        <div class="title-badge">🏆 Missão Concluída · 8/8 Fases!</div>
+        <div class="crown-avatar">
+          <span class="crown-icon">👑</span>
+          <img id="victoryAvatarImg" src="assets/avatars/prof_9.jpg" alt="Campeão de Natal" />
+        </div>
+        <h2 class="game-title gold-serif" style="margin-top: 4px;">Feliz Natal!</h2>
+        <span id="victoryRank" class="rank-badge">Grão-Mestre da Engenharia Química</span>
+
+        <div class="stats-row">
+          <div class="stat-chip">
+            <div id="statScore" class="stat-val">0</div>
+            <div class="stat-lbl">Pontos</div>
+          </div>
+          <div class="stat-chip">
+            <div id="statAcc" class="stat-val">100%</div>
+            <div class="stat-lbl">Precisão</div>
+          </div>
+          <div class="stat-chip">
+            <div id="statStages" class="stat-val">8/8</div>
+            <div class="stat-lbl">Fases</div>
+          </div>
+        </div>
+
+        <p class="victory-msg">
+          Parabéns por vencer todos os soldados e chefes — de SN2 até FTCS!
+          Desejo um Natal iluminado, cheio de saúde, paz e ótimas reações em 2027 para toda a equipe top de Química!
+        </p>
+        <span class="victory-sign gold-serif">João Paulo</span>
+
+        <div class="victory-actions">
+          <button id="shareWhatsappBtn" class="btn btn-primary" type="button">
+            📋 Copiar resultado pro WhatsApp
+          </button>
+          <div id="copyToast" class="copy-toast"></div>
+          <button id="playAgainBtn" class="btn btn-gold" type="button">
+            🔄 Jogar Novamente
+          </button>
+          <a href="index.html" class="btn btn-ghost">
+            🎄 Voltar ao Cartão de Natal
+          </a>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ==================== STAGE MAP MODAL ==================== -->
+  <div id="mapModal" class="modal" role="dialog" aria-modal="true" aria-hidden="true">
+    <div class="modal-card">
+      <h2 class="modal-title gold-serif">Mapa das 8 Fases</h2>
+      <p class="modal-sub">Toque em qualquer fase para viajar direto até ela!</p>
+      <div id="mapGrid" class="map-grid"></div>
+      <button id="mapCloseBtn" class="btn btn-ghost" type="button">Fechar</button>
+    </div>
+  </div>
+
+  <!-- ==================== RETRY MODAL (OUT OF HEARTS) ==================== -->
+  <div id="retryModal" class="modal" role="dialog" aria-modal="true" aria-hidden="true">
+    <div class="modal-card">
+      <h2 class="modal-title gold-serif">Bateria Térmica Baixa!</h2>
+      <p class="modal-sub">
+        O frio do laboratório drenou seus corações! Recarregue sua energia e tente novamente esta fase.
+      </p>
+      <button id="refillBtn" class="btn btn-crimson" type="button" style="width: 100%; margin-bottom: 10px;">
+        ❄️⚡ Recarregar 5 Corações
+      </button>
+      <button id="retryMapBtn" class="btn btn-ghost" type="button">🗺️ Abrir Mapa</button>
+    </div>
+  </div>
+
+  <script src="js/game.js"></script>
+</body>
+</html>
