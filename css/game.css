@@ -563,15 +563,52 @@ button.hud-pill {
   margin-left: 2px;
 }
 
-/* CRITICAL FIX: Sticky arena keeps fighters & powers visible even on long questions! */
-.battle-sticky {
-  position: sticky;
-  top: 0;
+/* Batalha em grade: HUD e arena na primeira linha, só o painel da questão rola.
+ * (O sticky antigo falhava: o overflow-x do body fazia dele o ancestral de rolagem.) */
+#playScreen.active {
+  height: 100vh;
+  height: 100dvh;
+  min-height: 0;
+  overflow: hidden;
+  padding-bottom: max(8px, env(safe-area-inset-bottom));
+}
+#playScreen > .container {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr);
+  gap: 6px;
+  flex: 1;
+  height: 100%;
+  min-height: 0;
+  align-items: stretch;
+}
+.battle-top {
+  position: relative;
   z-index: 30;
   width: 100%;
+  min-width: 0;
   padding-top: max(8px, env(safe-area-inset-top));
-  padding-bottom: 6px;
-  background: linear-gradient(180deg, rgba(5, 11, 26, 0.96) 0%, rgba(5, 11, 26, 0.92) 86%, rgba(5, 11, 26, 0) 100%);
+}
+#playScreen .quest-card {
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  scroll-padding-block: 12px;
+  margin-top: 0;
+}
+@media (max-height: 620px) and (orientation: portrait) {
+  #playScreen .arena-wrap { height: 160px; }
+}
+@media (orientation: landscape) and (max-height: 500px) {
+  #playScreen > .container {
+    max-width: none;
+    grid-template-columns: minmax(0, 46fr) minmax(0, 54fr);
+    grid-template-rows: minmax(0, 1fr);
+    gap: 10px;
+  }
+  #playScreen .quest-card { margin-top: max(8px, env(safe-area-inset-top)); }
+  #playScreen .arena-wrap { height: clamp(150px, 58dvh, 230px); }
 }
 
 .arena-wrap {
@@ -760,148 +797,49 @@ button.hud-pill {
   transition: width 0.3s ease;
 }
 
-/* Player cartoon head synced above canvas fighter body */
-.hero-sprite {
-  position: absolute;
-  left: 17.5%;
-  bottom: 66px;
-  width: clamp(44px, 11.5vw, 56px);
-  height: clamp(44px, 11.5vw, 56px);
-  margin-left: calc(clamp(44px, 11.5vw, 56px) / -2);
-  z-index: 4;
-  pointer-events: none;
-  transform-origin: bottom center;
-}
-.hero-ring {
-  width: 100%;
-  height: 100%;
-  border-radius: 50%;
-  overflow: hidden;
-  border: 2.5px solid #ffd86b;
-  background: #0c1d3d;
-  box-shadow: 0 0 10px rgba(255, 216, 107, 0.52);
-}
-.hero-ring img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  object-position: center 22%;
-  display: block;
-}
-.hero-idle { animation: heroStanceBob 0.9s ease-in-out infinite; }
-.hero-hadouken { animation: heroHadouken 0.6s cubic-bezier(0.22, 1, 0.36, 1); }
-.hero-super { animation: heroSuperAnim 0.85s ease-in-out; }
-.hero-hurt { animation: heroShake 0.48s ease; }
-
-/* Optional Professor Boss head overlay (when stage.bossAvatarId is set) */
-.boss-sprite {
-  position: absolute;
-  left: 79%;
-  bottom: 64px;
-  width: clamp(48px, 12.5vw, 60px);
-  height: clamp(48px, 12.5vw, 60px);
-  margin-left: calc(clamp(48px, 12.5vw, 60px) / -2);
-  z-index: 4;
-  pointer-events: none;
-  animation: heroStanceBob 1.1s ease-in-out infinite;
-}
-.boss-ring {
-  width: 100%;
-  height: 100%;
-  border-radius: 50%;
-  overflow: hidden;
-  border: 3px solid #fde047;
-  box-shadow: 0 0 16px rgba(251, 191, 36, 0.65);
-}
-.boss-ring img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  object-position: center 22%;
-}
-.boss-crown-overlay {
-  position: absolute;
-  top: -18px;
-  left: 50%;
-  transform: translateX(-50%);
-  font-size: 20px;
-  filter: drop-shadow(0 2px 5px rgba(0, 0, 0, 0.7));
-}
-
-@keyframes heroStanceBob {
-  0%, 100% { transform: translateY(0); }
-  50% { transform: translateY(-3px); }
-}
-@keyframes heroHadouken {
-  0% { transform: translateX(0); }
-  25% { transform: translateX(-6px) rotate(-5deg); }
-  50% { transform: translateX(16px) rotate(5deg) scale(1.06); }
-  100% { transform: translateX(0); }
-}
-@keyframes heroSuperAnim {
-  0% { transform: scale(1); }
-  30% { transform: scale(1.12) translateY(-5px); filter: brightness(1.3) drop-shadow(0 0 14px #fde047); }
-  70% { transform: scale(1.14) translateX(16px); filter: brightness(1.35) drop-shadow(0 0 18px #67e8f9); }
-  100% { transform: scale(1); }
-}
-@keyframes heroShake {
-  0%, 100% { transform: translateX(0); }
-  20% { transform: translateX(-9px) rotate(-7deg); filter: brightness(1.5); }
-  50% { transform: translateX(7px); }
-}
-
-.arcade-banner {
-  position: absolute;
-  left: 50%;
-  top: 48%;
-  transform: translate(-50%, -50%) scale(0.4) skewX(-10deg);
-  z-index: 12;
-  pointer-events: none;
-  opacity: 0;
-  white-space: nowrap;
-  font-weight: 900;
-  font-style: italic;
-  font-size: clamp(1.08rem, 4.6vw, 1.65rem);
-  text-transform: uppercase;
-  background: linear-gradient(180deg, #fffdf0 0%, #fde047 45%, #ef4444 100%);
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
-  filter: drop-shadow(0 2px 0 #1e1b4b) drop-shadow(2px 0 0 #1e1b4b) drop-shadow(-2px 0 0 #1e1b4b) drop-shadow(0 5px 12px rgba(0, 0, 0, 0.85));
-}
-.arcade-banner.ko {
-  font-size: clamp(1.9rem, 8.5vw, 2.9rem);
-}
-.arcade-banner.super {
-  background: linear-gradient(180deg, #e0f2fe 0%, #67e8f9 38%, #fde047 100%);
-  -webkit-background-clip: text;
-  background-clip: text;
-}
-.arcade-banner.show {
-  animation: bannerSlam 1.12s cubic-bezier(0.22, 1, 0.36, 1) forwards;
-}
-@keyframes bannerSlam {
-  0% { opacity: 0; transform: translate(-50%, -50%) scale(2) skewX(-10deg); }
-  18% { opacity: 1; transform: translate(-50%, -50%) scale(0.95) skewX(-10deg); }
-  75% { opacity: 1; transform: translate(-50%, -50%) scale(1) skewX(-10deg); }
-  100% { opacity: 0; transform: translate(-50%, -58%) scale(0.88) skewX(-10deg); }
-}
-
+/* Faixa do aviso: 30 px no pé da arena, abaixo dos lutadores (BANNER_STRIP no game.js) */
+.arcade-banner,
 .arena-stage-tag {
   position: absolute;
-  bottom: 4px;
-  left: 50%;
-  transform: translateX(-50%);
-  padding: 2px 9px;
-  border-radius: 999px;
-  background: rgba(5, 13, 30, 0.68);
-  border: 1px solid rgba(186, 230, 253, 0.24);
-  font-size: 0.64rem;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 28px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  white-space: nowrap;
+  overflow: hidden;
+  pointer-events: none;
+}
+.arcade-banner {
+  z-index: 12;
+  opacity: 0;
+  padding: 0 8px;
+  font-weight: 900;
+  font-style: italic;
+  font-size: min(1.12rem, 5.2vw, 21px);
+  text-transform: uppercase;
+  color: #fde047;
+  background: linear-gradient(90deg, #7f1d1d, #b91c1c 50%, #7f1d1d);
+  text-shadow: 0 2px 0 #1e1b4b;
+}
+.arcade-banner.ko { background: linear-gradient(90deg, #92400e, #d97706 50%, #92400e); color: #fffbeb; }
+.arcade-banner.super { background: linear-gradient(90deg, #0c4a6e, #0284c7 50%, #0c4a6e); color: #fef9c3; }
+.arcade-banner.show { animation: bannerSlam 1.5s cubic-bezier(0.22, 1, 0.36, 1) forwards; }
+@keyframes bannerSlam {
+  0% { opacity: 0; transform: translateX(-30%); }
+  14% { opacity: 1; transform: translateX(0); }
+  82% { opacity: 1; transform: translateX(0); }
+  100% { opacity: 0; transform: translateX(18%); }
+}
+.arena-stage-tag {
+  z-index: 4;
+  padding: 0 8px;
+  background: rgba(5, 13, 30, 0.78);
+  font-size: min(0.68rem, 12px);
   font-weight: 700;
   color: #bae6fd;
-  white-space: nowrap;
-  z-index: 4;
-  pointer-events: none;
 }
 
 /* ---------- Pokémon RPG Command Menu & Question Panel ---------- */
@@ -1024,6 +962,23 @@ button.hud-pill {
   cursor: default;
 }
 
+.hint-btn {
+  display: block;
+  margin: 10px 0 0 auto;
+  padding: 9px 14px;
+  min-height: 40px;
+  border-radius: 999px;
+  border: 1.5px solid #6ee7b7;
+  background: rgba(6, 95, 70, 0.72);
+  color: #ecfdf5;
+  font-family: var(--font-sans);
+  font-size: 0.82rem;
+  font-weight: 800;
+  cursor: pointer;
+}
+.hint-btn:disabled { opacity: 0.5; cursor: default; }
+.options-list.waiting .opt-btn:not(.wrong) { opacity: 0.6; }
+
 .options-list { display: flex; flex-direction: column; gap: 8px; }
 .opt-btn {
   display: flex;
@@ -1124,6 +1079,7 @@ button.hud-pill {
   gap: 9px;
 }
 .feedback-box.visible { display: flex; }
+.feedback-box:focus { outline: none; }
 .feedback-box.ok { background: rgba(6, 78, 59, 0.88); border-color: rgba(52, 211, 153, 0.75); }
 .feedback-box.err { background: rgba(127, 29, 29, 0.84); border-color: rgba(248, 113, 113, 0.7); }
 .feedback-title { margin: 0; font-weight: 900; font-size: 0.96rem; color: #fffbeb; }

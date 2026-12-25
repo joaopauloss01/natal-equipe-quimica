@@ -47,6 +47,27 @@
   let particles = [];
   let floaters = [];
 
+  // Trava só do contra-ataque: `locked` também controla o botão de avanço.
+  let counterLock = false;
+  let hintShown = false;
+
+  // Temporizadores da batalha: tudo que for agendado aqui morre ao trocar de rodada.
+  const battleTimers = new Set();
+  function later(fn, ms) {
+    const id = window.setTimeout(() => { battleTimers.delete(id); fn(); }, ms);
+    battleTimers.add(id);
+    return id;
+  }
+  function clearBattleFx() {
+    battleTimers.forEach((id) => window.clearTimeout(id));
+    battleTimers.clear();
+    hitSparks = []; projectiles = []; superBeams = []; particles = []; floaters = [];
+    counterLock = false;
+    arenaWrap.classList.remove("shake", "mega-shake");
+    superFlash.classList.remove("active");
+    arcadeBanner.classList.remove("show");
+  }
+
   /* -------------------------------------------------------------
    * 2. DOM References
    * ------------------------------------------------------------- */
@@ -103,12 +124,9 @@
   const enemyHpText = document.getElementById("enemyHpText");
   const enemyHpTrail = document.getElementById("enemyHpTrail");
   const enemyHpFill = document.getElementById("enemyHpFill");
-  const heroSprite = document.getElementById("heroSprite");
-  const heroAvatarImg = document.getElementById("heroAvatarImg");
-  const bossSprite = document.getElementById("bossSprite");
-  const bossAvatarImg = document.getElementById("bossAvatarImg");
   const arenaStageTag = document.getElementById("arenaStageTag");
 
+  const questCard = document.getElementById("questCard");
   const enemyBadge = document.getElementById("enemyBadge");
   const stageTopic = document.getElementById("stageTopic");
   const enemyName = document.getElementById("enemyName");
@@ -124,6 +142,7 @@
   const questionPanel = document.getElementById("questionPanel");
   const questText = document.getElementById("questText");
   const superBtn = document.getElementById("superBtn");
+  const hintBtn = document.getElementById("hintBtn");
   const optionsList = document.getElementById("optionsList");
   const seqArea = document.getElementById("seqArea");
   const seqSlots = document.getElementById("seqSlots");
@@ -242,6 +261,31 @@
    * 4. Utilities
    * ------------------------------------------------------------- */
   function avatarSrc(id) { return `assets/avatars/prof_${id}.jpg`; }
+
+  // Retratos desenhados direto no canvas: cabeça e corpo usam a mesma transformação.
+  const portraits = new Map();
+  function portrait(id) {
+    if (!id) return null;
+    if (!portraits.has(id)) {
+      const img = new Image();
+      img.src = avatarSrc(id);
+      portraits.set(id, img);
+    }
+    const img = portraits.get(id);
+    // Só vale como retrato se carregou mesmo; senão o rosto padrão continua na tela.
+    return img.complete && img.naturalWidth > 0 ? img : null;
+  }
+  function drawPortrait(c, img, x, y, r, ring) {
+    const side = Math.min(img.naturalWidth, img.naturalHeight);
+    c.save();
+    c.beginPath(); c.arc(x, y, r, 0, Math.PI * 2); c.closePath();
+    c.save(); c.clip();
+    c.drawImage(img, (img.naturalWidth - side) / 2, 0, side, side, x - r, y - r, r * 2, r * 2);
+    c.restore();
+    c.strokeStyle = ring; c.lineWidth = Math.max(2, r * 0.11); c.stroke();
+    c.restore();
+  }
+
   function getLevel() { return 1 + Math.floor(xp / 180); }
   function getXpPct() { return Math.round(((xp % 180) / 180) * 100); }
 
@@ -284,26 +328,19 @@
     arenaWrap.classList.remove("shake", "mega-shake");
     void arenaWrap.offsetWidth;
     arenaWrap.classList.add(mega ? "mega-shake" : "shake");
-    window.setTimeout(() => arenaWrap.classList.remove("shake", "mega-shake"), 650);
+    later(() => arenaWrap.classList.remove("shake", "mega-shake"), 650);
   }
 
   function triggerSuperFlash() {
     superFlash.classList.remove("active");
     void superFlash.offsetWidth;
     superFlash.classList.add("active");
-    window.setTimeout(() => superFlash.classList.remove("active"), 700);
+    later(() => superFlash.classList.remove("active"), 700);
   }
 
-  function triggerHeroAnim(cls, pose = "idle", poseDur = 0.6) {
+  function setHeroPose(pose = "idle", dur = 0.6) {
     heroPose = pose;
-    heroPoseTimer = poseDur;
-    heroSprite.classList.remove("hero-idle", "hero-hadouken", "hero-super", "hero-hurt");
-    void heroSprite.offsetWidth;
-    heroSprite.classList.add(cls);
-    window.setTimeout(() => {
-      heroSprite.classList.remove(cls);
-      heroSprite.classList.add("hero-idle");
-    }, Math.max(460, poseDur * 1000));
+    heroPoseTimer = dur;
   }
 
   function getCurrentChallenge() {
@@ -825,14 +862,17 @@
     heroHpText.textContent = `${hearts}/${MAX_HEARTS}`;
     heroHpFill.style.width = hpPct;
     heroHpTrail.style.width = hpPct;
-    heroAvatarImg.src = avatarSrc(selectedAvatarId);
 
     superFill.style.width = `${superCharge}%`;
     superText.textContent = `${superCharge}%`;
     superMeter.classList.toggle("ready", superCharge >= 100 || superArmed);
 
     hintCount.textContent = hintPotions;
-    cmdHint.disabled = hintPotions <= 0 || locked;
+    cmdHint.disabled = hintShown || hintPotions <= 0 || locked;
+    hintBtn.disabled = cmdHint.disabled;
+    hintBtn.textContent = hintShown
+      ? "🧪 Dica aberta acima"
+      : hintPotions > 0 ? `🧪 Usar dica (${hintPotions})` : "🧪 Sem dicas nesta missão";
     cmdSpecial.classList.toggle("ready", superCharge >= 100 && !superArmed);
     cmdSpecial.disabled = locked || (superCharge < 100 && !superArmed);
     cmdSpecialSub.textContent = superArmed
@@ -872,7 +912,7 @@
     superCharge = 0;
     SFX.superCharge();
     triggerSuperFlash();
-    triggerHeroAnim("hero-super", "super", 1.1);
+    setHeroPose("super", 1.1);
     showBanner("SUPER CHARGE!", "super");
 
     // Ensure question panel is open immediately
@@ -905,15 +945,27 @@
   });
   cmdSpecial.addEventListener("click", activateSuper);
   superBtn.addEventListener("click", activateSuper);
-  cmdHint.addEventListener("click", () => {
-    if (hintPotions <= 0 || locked) return;
+  function useHint() {
+    if (hintShown || hintPotions <= 0 || locked) return;
     const enc = getCurrentChallenge();
     hintPotions--;
+    hintShown = true;
     SFX.coin();
     hintText.innerHTML = enc.hint || "Releia o enunciado com calma e elimine os absurdos!";
     hintBox.style.display = "block";
     updateHud();
-  });
+    scrollQuestTo(hintBox);
+  }
+  cmdHint.addEventListener("click", useHint);
+  hintBtn.addEventListener("click", useHint);
+
+  // Rola só o painel da questão, nunca a página: a arena fica sempre à vista.
+  function scrollQuestTo(el, focus = false) {
+    if (focus) el.focus({ preventScroll: true });
+    const top = el.getBoundingClientRect().top - questCard.getBoundingClientRect().top + questCard.scrollTop - 10;
+    questCard.scrollTo({ top: Math.max(0, top), behavior: "smooth" });
+  }
+
   cmdRun.addEventListener("click", () => {
     SFX.tap();
     renderHub();
@@ -930,10 +982,13 @@
     const isBoss = phase === "boss";
     const enc = getCurrentChallenge();
 
+    clearBattleFx();
     locked = false;
+    hintShown = false;
     currentAttemptMissed = false;
     superArmed = false;
     seqFirstLocked = false;
+    questCard.scrollTop = 0;
     heroPose = "idle";
     heroPoseTimer = 0;
     enemyState = "idle";
@@ -951,14 +1006,6 @@
     stageTopic.textContent = `${st.icon} ${st.topic}`;
     enemyName.textContent = isBoss ? st.boss.name : enc.name;
     questText.innerHTML = enc.question;
-
-    // Optional Professor Boss Portrait Overlay
-    if (isBoss && st.bossAvatarId) {
-      bossAvatarImg.src = avatarSrc(st.bossAvatarId);
-      bossSprite.style.display = "block";
-    } else {
-      bossSprite.style.display = "none";
-    }
 
     // Enemy HP bar
     const maxHp = isBoss ? 2 : 1;
@@ -1078,7 +1125,7 @@
   });
 
   function handleChoice(isCorrect, btn, enc) {
-    if (locked) return;
+    if (locked || counterLock) return;
     if (isCorrect) {
       btn.classList.add("correct");
       optionsList.querySelectorAll(".opt-btn").forEach((b) => (b.disabled = true));
@@ -1115,13 +1162,14 @@
         SFX.superBeam();
         triggerSuperFlash();
         triggerShake(true);
-        triggerHeroAnim("hero-super", "super", 0.95);
+        setHeroPose("super", 0.95);
         spawnSuperBeam(st.color);
-        spawnHitSpark(aW * 0.78, aH - 58, "#fde047", 1.45);
-        spawnBurst(aW * 0.78, aH - 58, st.color, 34);
+        const edge = enemyEdge();
+        spawnHitSpark(edge.x, edge.y, "#fde047", 1.1);
+        spawnBurst(edge.x, edge.y, st.color, 30);
       } else {
         SFX.hadouken();
-        triggerHeroAnim("hero-hadouken", "hadouken", 0.62);
+        setHeroPose("hadouken", 0.62);
         spawnProjectile("hero", st.color, true);
       }
 
@@ -1141,12 +1189,12 @@
       } else {
         // Final K.O. (Soldiers or Boss Round 2)
         enemyState = "dead";
-        enemyStateTimer = 1.4;
+        enemyStateTimer = KO_FALL;
         enemyHpFill.style.width = "0%";
         enemyHpTrail.style.width = "0%";
         enemyHpText.textContent = isBoss ? "0/2" : "0/1";
         showBanner(isBossKO ? (usedSuper ? "SUPER COMBO K.O.!" : "K.O.!") : st.moveName, isBossKO ? "ko" : "");
-        if (isBossKO) window.setTimeout(() => SFX.ko(), 260);
+        if (isBossKO) later(() => SFX.ko(), 260);
         spawnFloater(usedSuper ? `ULTRA +${gained}` : `+${gained}`, 0.74, 0.34, usedSuper ? "#67e8f9" : "#fde047");
 
         feedbackBox.className = "feedback-box visible ok";
@@ -1166,14 +1214,17 @@
 
       enemyState = "attack";
       enemyStateTimer = 0.55;
-      triggerHeroAnim("hero-hurt", "hurt", 0.5);
+      setHeroPose("hurt", 0.5);
       spawnProjectile("enemy", "#bae6fd", false);
       spawnFloater("-1 ❤️", 0.22, 0.34, "#f87171");
       showBanner("CONTRA-ATAQUE!", "");
+      counterLock = true;
+      optionsList.classList.add("waiting");
+      later(() => { counterLock = false; optionsList.classList.remove("waiting"); }, 700);
 
       if (hearts <= 0) {
         locked = true;
-        window.setTimeout(() => {
+        later(() => {
           retryModal.classList.add("open");
           retryModal.setAttribute("aria-hidden", "false");
         }, 480);
@@ -1193,6 +1244,7 @@
         nextBtn.textContent = "👍 Continuar tentando";
       }
     }
+    scrollQuestTo(feedbackBox, true);
   }
 
   nextBtn.addEventListener("click", () => {
@@ -1200,6 +1252,7 @@
     const enc = getCurrentChallenge();
     if (!locked) {
       feedbackBox.classList.remove("visible");
+      scrollQuestTo(questText);
       return;
     }
 
@@ -1380,29 +1433,58 @@
   let aW = 360, aH = 196, aDpr = 1;
 
   function resizeArena() {
-    const rect = bCanvas.parentElement.getBoundingClientRect();
-    if (rect.width === 0 || rect.height === 0) return;
-    aDpr = Math.min(window.devicePixelRatio || 1, 2);
-    aW = rect.width;
-    aH = rect.height;
+    const w = arenaWrap.clientWidth, h = arenaWrap.clientHeight;
+    if (w === 0 || h === 0) return; // tela oculta: não mexe no canvas
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    if (w === aW && h === aH && dpr === aDpr && bCanvas.width === Math.floor(w * dpr)) return;
+    aW = w; aH = h; aDpr = dpr;
     bCanvas.width = Math.floor(aW * aDpr);
     bCanvas.height = Math.floor(aH * aDpr);
   }
+  // Acompanha largura e altura (girar o aparelho, barra do navegador, fonte ampliada).
+  if (window.ResizeObserver) new ResizeObserver(resizeArena).observe(arenaWrap);
   window.addEventListener("resize", resizeArena);
+
+  /* Geometria única dos lutadores: desenho, feixe e faíscas usam os mesmos números.
+   * Os 30 px de baixo são a faixa do aviso, então ninguém pisa nela. */
+  const BANNER_STRIP = 30;
+  const HUD_STRIP = 50;
+  const KO_FALL = 0.55;
+  function fighterScale() {
+    return Math.max(0.62, Math.min(1.25, (aH - BANNER_STRIP - HUD_STRIP) / 100));
+  }
+  function floorY() { return aH - BANNER_STRIP; }
+  function heroHand() {
+    const k = fighterScale();
+    return { x: aW * 0.175 + 38 * k, y: floorY() - 36 * k };
+  }
+  function enemyGeo() {
+    const isBoss = phase === "boss";
+    const k = fighterScale();
+    const face = isBoss ? portrait(STAGES[stageIdx].bossAvatarId) : null;
+    const r = Math.min(aW * 0.085, (isBoss ? 30 : 25) * k);
+    return { x: aW * 0.79, y: floorY() - r * 1.12, r, face, isBoss };
+  }
+  function enemyEdge() {
+    const g = enemyGeo();
+    return { x: g.x - g.r * 1.12, y: g.y + g.r * 0.1 };
+  }
 
   function spawnProjectile(from, color, isWave = true) {
     const isHero = from === "hero";
+    const edge = enemyEdge();
     projectiles.push({
-      x: isHero ? aW * 0.25 : aW * 0.72,
-      y: aH - 56,
-      targetX: isHero ? aW * 0.77 : aW * 0.19,
+      x: isHero ? heroHand().x : edge.x,
+      y: edge.y,
+      targetX: isHero ? edge.x : heroHand().x - 14,
       color,
       isWave,
       progress: 0
     });
   }
   function spawnSuperBeam(color) {
-    superBeams.push({ startX: aW * 0.24, endX: aW * 0.84, y: aH - 56, color, life: 0, max: 0.78 });
+    // O feixe opaco termina na borda do corpo: nunca passa pelo rosto do alvo.
+    superBeams.push({ startX: heroHand().x, endX: enemyEdge().x, y: enemyEdge().y, color, life: 0, max: 0.78 });
   }
   function spawnHitSpark(x, y, color, scale = 1) {
     hitSparks.push({ x, y, color, scale, life: 0, max: 0.34 });
@@ -1476,89 +1558,103 @@
     c.restore();
   }
 
-  function drawHeroBody(c, st, t) {
-    const hx = aW * 0.175;
-    const baseY = aH - 20;
-    const bob = heroPose === "idle" ? Math.sin(t * 6.8) * 2.5 : 0;
-    const lean = heroPose === "hadouken" ? 11 : (heroPose === "super" ? 9 : (heroPose === "hurt" ? -9 : 0));
+  function drawHero(c, t) {
+    const k = fighterScale();
+    const bob = heroPose === "idle" ? Math.sin(t * 6.8) * 2 : 0;
+    const lean = { hadouken: 11, super: 9, hurt: -9 }[heroPose] || 0;
+    const shake = heroPose === "hurt" ? Math.sin(t * 50) * 3 : 0;
     const isSuperVisual = heroPose === "super" || superArmed;
 
     c.save();
-    c.translate(hx + lean, baseY + bob);
+    c.translate(aW * 0.175 + (lean + shake) * k, floorY() + bob);
+    c.scale(k, k);
 
     if (isSuperVisual) {
-      const grad = c.createRadialGradient(0, -44, 6, 0, -44, 54);
+      const grad = c.createRadialGradient(0, -48, 6, 0, -48, 58);
       grad.addColorStop(0, "rgba(253, 224, 71, 0.48)");
       grad.addColorStop(0.55, "rgba(103, 232, 249, 0.24)");
       grad.addColorStop(1, "rgba(103, 232, 249, 0)");
       c.fillStyle = grad;
-      c.beginPath(); c.ellipse(0, -46, 44, 60, 0, 0, Math.PI * 2); c.fill();
+      c.beginPath(); c.ellipse(0, -48, 48, 60, 0, 0, Math.PI * 2); c.fill();
     }
 
-    // Flowing red headband ribbons
+    // Fitas da faixa vermelha
     c.strokeStyle = "#ef4444";
     c.lineWidth = 4;
     c.lineCap = "round";
     const wv = Math.sin(t * 9) * 4;
-    c.beginPath(); c.moveTo(-16, -68); c.quadraticCurveTo(-30, -70 + wv, -42, -62 - wv); c.stroke();
+    c.beginPath(); c.moveTo(-16, -76); c.quadraticCurveTo(-32, -78 + wv, -44, -70 - wv); c.stroke();
 
-    // Stance legs
+    // Pernas em guarda
     c.strokeStyle = "#1e293b";
     c.lineWidth = 9;
     c.beginPath();
-    c.moveTo(-6, -24); c.lineTo(-14, -3);
-    c.moveTo( 6, -24); c.lineTo( 16, -3);
+    c.moveTo(-6, -22); c.lineTo(-14, -3);
+    c.moveTo( 6, -22); c.lineTo( 16, -3);
     c.stroke();
 
-    // White karate/lab-coat torso
+    // Jaleco de luta
     c.fillStyle = "#f8fafc";
     c.strokeStyle = "#334155";
     c.lineWidth = 2;
     if (c.roundRect) { c.beginPath(); c.roundRect(-14, -50, 28, 30, 7); c.fill(); c.stroke(); }
     else { c.fillRect(-14, -50, 28, 30); c.strokeRect(-14, -50, 28, 30); }
-    c.fillStyle = "#dc2626"; c.fillRect(-14, -32, 28, 6);
-    c.fillStyle = "#ffd86b"; c.fillRect(-4, -33, 8, 8);
+    c.fillStyle = "#dc2626"; c.fillRect(-14, -30, 28, 6);
+    c.fillStyle = "#ffd86b"; c.fillRect(-4, -31, 8, 8);
 
-    // Arms & Gloves
+    // Braços e luvas
     c.strokeStyle = "#f8fafc"; c.lineWidth = 6.5;
     if (heroPose === "hadouken" || heroPose === "super") {
-      c.beginPath(); c.moveTo(8, -42); c.lineTo(28, -36); c.stroke();
-      c.fillStyle = "#dc2626"; c.beginPath(); c.arc(30, -36, 6.5, 0, Math.PI * 2); c.fill();
+      c.beginPath(); c.moveTo(8, -40); c.lineTo(28, -36); c.stroke();
+      c.fillStyle = "#dc2626"; c.beginPath(); c.arc(31, -36, 6.5, 0, Math.PI * 2); c.fill();
     } else {
       const p = Math.sin(t * 7.2) * 2.5;
-      c.beginPath(); c.moveTo(10, -42); c.lineTo(20, -46 - p); c.stroke();
-      c.fillStyle = "#dc2626"; c.beginPath(); c.arc(22, -47 - p, 6, 0, Math.PI * 2); c.fill();
+      c.beginPath(); c.moveTo(10, -40); c.lineTo(21, -42 - p); c.stroke();
+      c.fillStyle = "#dc2626"; c.beginPath(); c.arc(23, -43 - p, 6, 0, Math.PI * 2); c.fill();
+    }
+
+    // Cabeça: mesma transformação do corpo
+    const img = portrait(selectedAvatarId);
+    if (img) drawPortrait(c, img, 0, -70, 23, "#ffd86b");
+    else {
+      c.fillStyle = "#fcd9b6"; c.strokeStyle = "#ffd86b"; c.lineWidth = 2.5;
+      c.beginPath(); c.arc(0, -70, 21, 0, Math.PI * 2); c.fill(); c.stroke();
+      c.fillStyle = "#0f172a";
+      c.beginPath(); c.arc(-6, -72, 2.6, 0, Math.PI * 2); c.arc(8, -72, 2.6, 0, Math.PI * 2); c.fill();
+      c.fillStyle = "#dc2626"; c.beginPath(); c.arc(0, -76, 21, Math.PI, 0); c.fill();
     }
     c.restore();
   }
 
-  function drawEnemy(c, st, isBoss, t) {
-    if (enemyState === "dead" && enemyStateTimer <= 0) return;
-
+  function drawEnemy(c, st, t) {
+    const g = enemyGeo();
+    const { r, face, isBoss } = g;
     const enc = isBoss ? st.boss : getCurrentChallenge();
-    let ex = aW * 0.79;
-    const baseY = aH - 20;
-    const bounce = enemyState === "idle" ? Math.sin(t * 5.6) * (isBoss ? 4 : 3) : 0;
-    const r = Math.min(aW * (isBoss ? 0.088 : 0.072), aH * (isBoss ? 0.16 : 0.135));
-    let scale = 1, rot = 0;
+    const down = enemyState === "dead";
+    let ex = g.x, ey = g.y, rot = 0;
 
-    if (enemyState === "dead") {
-      const k = 1 - enemyStateTimer / 1.4;
-      ex += k * 42;
-      rot = k * 0.75;
-      scale = Math.max(0.1, enemyStateTimer / 1.4);
+    if (down) {
+      // Cai, deita e fica no chão até o jogador tocar no botão de avanço.
+      const k = 1 - enemyStateTimer / KO_FALL;
+      const e = k * k * (3 - 2 * k);
+      rot = e * 1.42;
+      ex -= e * r * (face ? 0.9 : 0.2);
+      ey += e * r * 0.16 - Math.sin(k * Math.PI) * r * 0.5;
     } else if (enemyState === "hurt") {
       ex += Math.sin(t * 45) * 6;
+      rot = 0.12;
     } else if (enemyState === "attack") {
       ex -= 20;
+      rot = -0.12;
+    } else {
+      ey += Math.sin(t * 5.6) * (isBoss ? 3 : 2.5);
     }
 
     c.save();
-    c.translate(ex, baseY - r * 1.28 + bounce);
+    c.translate(ex, ey);
     c.rotate(rot);
-    c.scale(scale, scale);
 
-    if (isBoss) {
+    if (isBoss && !down) {
       const aura = c.createRadialGradient(0, 0, r * 0.4, 0, 0, r * 2.0);
       aura.addColorStop(0, "rgba(255, 216, 107, 0.48)");
       aura.addColorStop(1, "rgba(255, 216, 107, 0)");
@@ -1566,38 +1662,47 @@
       c.beginPath(); c.arc(0, 0, r * 2.0, 0, Math.PI * 2); c.fill();
     }
 
-    // Body
-    const showBodyOnly = isBoss && st.bossAvatarId;
+    // Corpo
     c.fillStyle = enemyState === "hurt" ? "#ffffff" : enc.bodyColor;
     c.strokeStyle = isBoss ? "#ffd86b" : "rgba(255,255,255,0.65)";
     c.lineWidth = isBoss ? 3 : 2;
     c.beginPath(); c.arc(0, r * 0.1, r, 0, Math.PI * 2); c.fill(); c.stroke();
 
-    // Scarf / Belt
+    // Cachecol
     c.fillStyle = enc.accent;
     c.fillRect(-r * 0.72, r * 0.4, r * 1.44, r * 0.25);
 
-    // Fighting Gloves
-    const gp = Math.sin(t * 7) * 2.5;
+    // Luvas
+    const gp = down ? r * 0.7 : Math.sin(t * 7) * 2.5;
     c.fillStyle = isBoss ? "#f59e0b" : "#38bdf8";
     c.beginPath(); c.arc(-r * 1.02, r * 0.1 + gp, r * 0.32, 0, Math.PI * 2); c.fill();
 
-    if (!showBodyOnly) {
-      c.fillStyle = "#0f172a";
-      c.beginPath(); c.arc(-r * 0.3, -r * 0.08, r * 0.13, 0, Math.PI * 2); c.fill();
-      c.beginPath(); c.arc( r * 0.26, -r * 0.08, r * 0.13, 0, Math.PI * 2); c.fill();
-      c.fillStyle = "#fff";
-      c.beginPath(); c.arc(-r * 0.34, -r * 0.12, r * 0.05, 0, Math.PI * 2); c.fill();
-      c.beginPath(); c.arc( r * 0.22, -r * 0.12, r * 0.05, 0, Math.PI * 2); c.fill();
-
-      c.fillStyle = isBoss ? "#ffd86b" : "#dc2626";
-      if (isBoss) {
-        c.beginPath();
-        c.moveTo(-r * 0.56, -r * 0.72); c.lineTo(-r * 0.62, -r * 1.38);
-        c.lineTo(-r * 0.18, -r * 1.04); c.lineTo(0, -r * 1.5);
-        c.lineTo(r * 0.18, -r * 1.04); c.lineTo(r * 0.62, -r * 1.38);
-        c.lineTo(r * 0.56, -r * 0.72); c.closePath(); c.fill();
+    if (face) {
+      const hr = r * 0.92;
+      drawPortrait(c, face, 0, -r * 1.18, hr, enemyState === "hurt" ? "#ffffff" : "#fde047");
+      if (down) { c.globalAlpha = 0.3; c.fillStyle = "#1e293b"; c.beginPath(); c.arc(0, -r * 1.18, hr, 0, Math.PI * 2); c.fill(); c.globalAlpha = 1; }
+      drawCrown(c, 0, -r * 1.18 - hr * 0.86, hr * 0.62);
+    } else {
+      const eyes = [-r * 0.3, r * 0.26];
+      if (down) {
+        c.strokeStyle = "#0f172a"; c.lineWidth = Math.max(2, r * 0.09); c.lineCap = "round";
+        eyes.forEach((x) => {
+          const y = -r * 0.08, d = r * 0.13;
+          c.beginPath(); c.moveTo(x - d, y - d); c.lineTo(x + d, y + d);
+          c.moveTo(x + d, y - d); c.lineTo(x - d, y + d); c.stroke();
+        });
       } else {
+        eyes.forEach((x) => {
+          c.fillStyle = "#0f172a";
+          c.beginPath(); c.arc(x, -r * 0.08, r * 0.13, 0, Math.PI * 2); c.fill();
+          c.fillStyle = "#fff";
+          c.beginPath(); c.arc(x - r * 0.04, -r * 0.12, r * 0.05, 0, Math.PI * 2); c.fill();
+        });
+      }
+      if (isBoss) {
+        drawCrown(c, 0, -r * 0.7, r * 0.62);
+      } else {
+        c.fillStyle = "#dc2626";
         c.beginPath();
         c.moveTo(-r * 0.64, -r * 0.62); c.quadraticCurveTo(0, -r * 1.55, r * 0.76, -r * 0.96);
         c.lineTo(r * 0.64, -r * 0.62); c.closePath(); c.fill();
@@ -1606,6 +1711,27 @@
       }
     }
     c.restore();
+
+    // Estrelinhas de tontura sobre quem foi derrotado
+    if (down && enemyStateTimer <= 0) {
+      c.save();
+      c.font = `${Math.round(r * 0.5)}px serif`;
+      c.textAlign = "center"; c.textBaseline = "middle";
+      const sx = ex + r * (face ? 1.3 : 0.4), sy = ey - r * 1.15;
+      for (let i = 0; i < 3; i++) {
+        const a = t * 2.4 + (i / 3) * Math.PI * 2;
+        c.fillText("⭐", sx + Math.cos(a) * r * 0.8, sy + Math.sin(a) * r * 0.22);
+      }
+      c.restore();
+    }
+  }
+
+  function drawCrown(c, x, y, w) {
+    c.fillStyle = "#ffd86b"; c.strokeStyle = "#b45309"; c.lineWidth = 1;
+    c.beginPath();
+    c.moveTo(x - w * 0.9, y); c.lineTo(x - w, y - w); c.lineTo(x - w * 0.36, y - w * 0.5);
+    c.lineTo(x, y - w * 1.2); c.lineTo(x + w * 0.36, y - w * 0.5); c.lineTo(x + w, y - w);
+    c.lineTo(x + w * 0.9, y); c.closePath(); c.fill(); c.stroke();
   }
 
   let lastFrame = performance.now();
@@ -1649,7 +1775,6 @@
 
     // Street Fighter Battle Arena Loop
     if (playScreen.classList.contains("active")) {
-      if (bCanvas.width === 0 || Math.abs(bCanvas.clientWidth - aW) > 2) resizeArena();
 
       if (heroPoseTimer > 0) {
         heroPoseTimer = Math.max(0, heroPoseTimer - dt);
@@ -1673,22 +1798,19 @@
       bCtx.fillStyle = aur; bCtx.fillRect(0, 0, aW, aH);
 
       bCtx.beginPath();
-      bCtx.moveTo(0, aH); bCtx.lineTo(0, aH - 26);
-      bCtx.quadraticCurveTo(aW * 0.5, aH - 34, aW, aH - 24);
+      bCtx.moveTo(0, aH); bCtx.lineTo(0, floorY() - 5);
+      bCtx.quadraticCurveTo(aW * 0.5, floorY() - 12, aW, floorY() - 4);
       bCtx.lineTo(aW, aH); bCtx.closePath();
       bCtx.fillStyle = "#cde0f5"; bCtx.fill();
 
       drawDiagram(bCtx, st.diagram, tAccum, st.color);
-      drawHeroBody(bCtx, st, tAccum);
-      drawEnemy(bCtx, st, phase === "boss", tAccum);
-
-      // Super Beam
+      // Feixe do especial: desenhado antes dos lutadores, fica atrás do alvo
       for (let i = superBeams.length - 1; i >= 0; i--) {
         const bm = superBeams[i];
         bm.life += dt;
         const p = bm.life / bm.max;
         const alpha = p < 0.72 ? 1 : Math.max(0, (1 - p) / 0.28);
-        const thick = 28 + Math.sin(tAccum * 42) * 6;
+        const thick = (24 + Math.sin(tAccum * 42) * 5) * fighterScale();
         bCtx.save();
         bCtx.globalAlpha = alpha;
         const bgBeam = bCtx.createLinearGradient(0, bm.y - thick, 0, bm.y + thick);
@@ -1705,8 +1827,13 @@
           bCtx.lineTo(bm.startX + ((bm.endX - bm.startX) * seg) / 9, bm.y + (Math.random() - 0.5) * thick * 0.85);
         }
         bCtx.stroke(); bCtx.restore();
+        // Faíscas na borda do corpo, onde o feixe termina
+        if (alpha > 0.5 && Math.random() < 0.5) spawnBurst(bm.endX, bm.y, Math.random() < 0.5 ? "#fde047" : bm.color, 2);
         if (bm.life >= bm.max) superBeams.splice(i, 1);
       }
+
+      drawHero(bCtx, tAccum);
+      drawEnemy(bCtx, st, tAccum);
 
       // Hadouken / Snowball Projectiles
       for (let i = projectiles.length - 1; i >= 0; i--) {

@@ -127,8 +127,8 @@
   <!-- ==================== 4. POKÉMON RPG + STREET FIGHTER ARENA ==================== -->
   <section id="playScreen" class="screen">
     <div class="container">
-      <!-- STICKY TOP: HUD + ARENA ALWAYS VISIBLE EVEN ON LONG ANSWERS! -->
-      <div class="battle-sticky">
+      <!-- Primeira linha da grade: HUD + arena, sempre visíveis -->
+      <div class="battle-top">
         <div class="hud-bar">
           <button id="mapBtn" class="hud-pill" type="button" title="Escolher Tema">
             🗺️ <span id="hudStage">1/8</span>
@@ -189,21 +189,6 @@
             </div>
           </div>
 
-          <!-- Player cartoon head anchored over canvas martial-arts body -->
-          <div id="heroSprite" class="hero-sprite hero-idle">
-            <div class="hero-ring">
-              <img id="heroAvatarImg" src="assets/avatars/prof_9.jpg" alt="Seu personagem" />
-            </div>
-          </div>
-
-          <!-- Optional Professor Boss head overlay (shown when stage.bossAvatarId != null) -->
-          <div id="bossSprite" class="boss-sprite" style="display: none;">
-            <span class="boss-crown-overlay">👑</span>
-            <div class="boss-ring">
-              <img id="bossAvatarImg" src="" alt="Professor Chefe" />
-            </div>
-          </div>
-
           <!-- Arcade Callout Banner -->
           <div id="arcadeBanner" class="arcade-banner" aria-live="polite"></div>
 
@@ -211,8 +196,8 @@
         </div>
       </div>
 
-      <!-- Scrollable RPG Battle Box below sticky arena -->
-      <div class="quest-card">
+      <!-- Segunda linha da grade: só este painel rola -->
+      <div class="quest-card" id="questCard">
         <div class="quest-header">
           <span id="enemyBadge" class="enemy-badge soldier">🟢 Soldado 1 · Fácil</span>
           <span id="stageTopic" class="stage-topic">🧪 Química Orgânica</span>
@@ -267,8 +252,11 @@
             </div>
           </div>
 
+          <!-- Dica disponível em todas as rodadas, inclusive no segundo golpe do chefe -->
+          <button id="hintBtn" class="hint-btn" type="button">🧪 Usar dica (3)</button>
+
           <!-- Feedback Box -->
-          <div id="feedbackBox" class="feedback-box" role="status">
+          <div id="feedbackBox" class="feedback-box" role="status" tabindex="-1">
             <p id="feedbackTitle" class="feedback-title"></p>
             <p id="feedbackText" class="feedback-text"></p>
             <button id="nextBtn" class="btn btn-primary" type="button">Avançar ➡️</button>
