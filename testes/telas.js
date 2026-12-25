@@ -68,14 +68,73 @@
     get W() { return W; }, get H() { return H; }, get fonte() { return fonte; } };
   window.KIT = kit;
 
+  // Entra no mundo pelo mapa. No jogo antigo o mapa abre a fase direto.
+  kit.entra = async (mundo, perguntas) => {
+    toca($("#goHubBtn")); await espera(150);
+    toca(doc.querySelectorAll(".topic-card")[mundo]); await espera(200);
+    const comeca = $("#bfComecar");
+    if (!comeca) return;
+    confere(!sobraLateral().length, `mundo ${mundo}: apresentação cabe na largura`);
+    const modos = doc.querySelectorAll("#bfModos .bf-op");
+    if (modos.length) toca(modos[perguntas ? 1 : 0]);
+    if (pausa === "apresentacao") fim("apresentação");
+    comeca.scrollIntoView({ block: "center" }); await espera(60);
+    confere(tocavel(comeca), `mundo ${mundo}: botão Começar alcançável`);
+    toca(comeca); await espera(200);
+  };
+  const regula = async (id, v) => { const i = $("#eq_" + id); i.value = v; i.dispatchEvent(new win.Event("input", { bubbles: true })); await espera(40); };
+  const responde = async (certo = true) => {
+    await espera(60);
+    const b = [...doc.querySelectorAll("#eqPergunta .opt-btn, #acaoChefe .opt-btn")].filter((x) => visivel(x) && !x.disabled).find((x) => (x.dataset.correct === "true") === certo);
+    b.scrollIntoView({ block: "center" }); await espera(60);
+    confere(tocavel(b), "pergunta: alternativa alcançável");
+    toca(b); await espera(120);
+  };
+  const testaEq = async (texto) => {
+    const b = $("#eqTestar"); b.scrollIntoView({ block: "nearest" }); await espera(80);
+    confere(tocavel(b), "botão Testar alcançável");
+    toca(b); await espera(500);
+    const m = $("#eqMsg").textContent;
+    confere(m.includes(texto), `resposta do equipamento: ${m.slice(0, 110)}`);
+  };
+  Object.assign(kit, { regula, responde, testaEq });
+
   const cenas = {
+    /* Missão do decantador inteira pelo atalho, errando e acertando */
+    async missao() {
+      await inicia(p.get("extra") || "");
+      await kit.entra(3, false);
+      const topo = () => { const r = $("#eqSvg").getBoundingClientRect(); return r.top >= 0 && r.bottom <= H + 1 && r.width > 100; };
+      toca($("#skipToBattleBtn")); await ate(() => visivel($("#equipScreen")), 4000, "equipamento"); await espera(150);
+      confere(topo(), "decantador inteiro na tela"); confere(!sobraLateral().length, "nada sobrando na largura " + sobraLateral().slice(0, 3));
+      if (pausa === "m0") fim("etapa 1");
+      await testaEq("escapam".slice(0, 0));
+      toca($("#eqBotoes .eq-extra")); await espera(60); toca($("#eqBotoes .eq-extra")); await espera(60);
+      await regula("Q", 30); await testaEq("fila de presentes");
+      if (pausa === "m1") fim("fila crescendo");
+      await regula("Q", 44); await testaEq("%"); await regula("Q", 43); await testaEq("43,2");
+      toca($("#eqAvancar")); await espera(300);
+      toca($("#skipToBattleBtn")); await ate(() => visivel($("#equipScreen")), 4000, "etapa 2"); await espera(150);
+      await responde(false); await responde(true); toca($(".eq-segue")); await espera(100);
+      await regula("A", 19); await testaEq("escapam"); await regula("A", 22); await testaEq("ociosos"); await regula("A", 20); await testaEq("20 m²");
+      toca($("#eqAvancar")); await espera(300);
+      toca($("#skipToBattleBtn")); await ate(() => visivel($("#equipScreen")), 4000, "etapa 3"); await espera(150);
+      await regula("A", 40); await testaEq("quatro módulos");
+      if (pausa === "m3") fim("40 m²");
+      await regula("Q", 24); await testaEq("fila de presentes"); await regula("Q", 36); await regula("A", 35); await testaEq("90%"); await regula("A", 36); await testaEq("36 m² para 90%");
+      toca($("#eqAvancar")); await espera(150); await responde(false); await responde(true); toca($(".eq-segue")); await espera(200);
+      confere($("#eqFala").textContent.includes("40 m²"), "diálogo lembra os 40 m² escolhidos antes");
+      if (pausa === "m4") fim("previsão");
+      await regula("A", 24); await testaEq("escapam"); await regula("A", 25); await testaEq("25 m²");
+      toca($("#eqAvancar")); await ate(() => $("#worldClearModal.open"), 3000, "estrela");
+      confere(true, "estrela conquistada no equipamento");
+    },
     /* Percurso de um ou mais mundos, só com toques: mundos=0,3,5 */
     async fase() {
       for (const mundo of (p.get("mundos") || "0").split(",").map(Number)) {
         await inicia("&teste=1" + (p.get("extra") || ""));
         await kit.carregaRobo();
-        toca($("#goHubBtn")); await espera(120);
-        toca(doc.querySelectorAll(".topic-card")[mundo]); await espera(300);
+        await kit.entra(mundo, true); await espera(300);
         const w = $("#marioWrap").getBoundingClientRect(), pj = $("#padJump").getBoundingClientRect();
         confere(w.bottom <= H && pj.bottom <= H && w.width > 0, `mundo ${mundo}: percurso ${Math.round(w.width)}x${Math.round(w.height)} e botões cabem na tela`);
         confere(tocavel($("#padJump")) && tocavel($("#skipToBattleBtn")) && !sobraLateral().length, `mundo ${mundo}: botões alcançáveis, nada sobrando ${sobraLateral().slice(0, 3)}`);
@@ -99,8 +158,7 @@
     async batalha() {
       const mundo = +(p.get("mundo") || 0);
       await inicia(p.get("extra") || "");
-      toca($("#goHubBtn")); await espera(150);
-      toca(doc.querySelectorAll(".topic-card")[mundo]); await espera(200);
+      await kit.entra(mundo, true);
       for (const fase of ["soldado 1", "soldado 2", "chefe 1", "chefe 2"]) {
         if (fase !== "chefe 2") {
           toca($("#skipToBattleBtn"));
@@ -233,6 +291,7 @@
   kit.fim = fim;
   kit.cenas = cenas;
 
+  await espera(1500);
   if (window.CENAS_EXTRAS) Object.assign(cenas, window.CENAS_EXTRAS(kit));
   let parou = false;
   for (const tam of lista) {

@@ -210,7 +210,7 @@
     if (j.inv > 0 && Math.sin(t * 40) > 0.2 && !op.parado) return;
     const pe = j.y + 34, anda = Math.abs(j.vx) > 14 && j.chao;
     const ciclo = j.x * 0.16;
-    const estica = j.chao ? 1 : 1 + Math.max(-0.08, Math.min(0.12, -j.vy / 3200));
+    const estica = j.chao ? 1 : 1 + Math.max(-0.05, Math.min(0.06, -j.vy / 5000));
     c.save();
     c.translate(j.x, pe); c.scale(1 / estica, estica);
     if (f.puloExtra > 0 && !f.puloExtraUsado) { c.strokeStyle = "#fde047"; c.lineWidth = 2; c.globalAlpha = 0.5 + 0.4 * Math.sin(t * 10); c.beginPath(); c.arc(0, -18, 24, 0, TAU); c.stroke(); c.globalAlpha = 1; }

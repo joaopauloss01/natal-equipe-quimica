@@ -13,7 +13,7 @@
 (function (raiz) {
   "use strict";
 
-  const num = (n, d = 2) => n.toLocaleString("pt-BR", { maximumFractionDigits: d });
+  const num = (n, d = 2) => n.toLocaleString("pt-BR", { maximumFractionDigits: d }).replace("-", "−");
   const remove = (v, A, Q) => Math.min(1, (v * A) / Q);
   const EPS = 1e-9;
 
@@ -69,7 +69,7 @@
         objetivo: "Entregue ao menos 36 m³/h sem deixar partícula escapar. Há até 24 m² de área.",
         fala: (c) => c.modulos >= 3
           ? "Você já abriu os três módulos no caminho: 24 m² prontos. Agora escolha a vazão."
-          : `Você chegou com ${Math.max(1, c.modulos)} módulo(s) de 8 m² aberto(s). Dá para abrir o resto aqui.`,
+          : `Você chegou com ${c.modulos === 2 ? "dois módulos de 8 m² abertos" : "um módulo de 8 m² aberto"}. Dá para abrir o resto aqui.`,
         ini: (c) => ({ Q: 54, A: 8 * Math.max(1, Math.min(3, c.modulos)), semMedidor: !c.medidor }),
         controles: [{ id: "Q", rot: "Vazão", un: "m³/h", min: 12, max: 60, passo: 1 }],
         botoes: (s) => [
@@ -101,7 +101,7 @@
         avalia(s) {
           const f = remove(1.8, s.A, 36);
           if (f < 1 - EPS) return { ok: false, msg: `Com ${num(s.A)} m², Q/A = ${num(36 / s.A)} m/h passou de vₛ = 1,8 m/h: ${num(100 * (1 - f), 0)}% escapam. Devolva um pouco de área.` };
-          if (s.A > 20) return { ok: false, msg: `Separou tudo, mas ${num(s.A - 20)} módulo(s) ficam ociosos. Dá para liberar mais espaço.` };
+          if (s.A > 20) return { ok: false, msg: `Separou tudo, mas ${s.A === 21 ? "um módulo fica ocioso" : `${num(s.A - 20)} módulos ficam ociosos`}. Dá para liberar mais espaço.` };
           return { ok: true, msg: "Área mínima: 36/1,8 = 20 m². Nesse ponto a taxa superficial é igual à velocidade de sedimentação." };
         }
       },
@@ -118,7 +118,7 @@
           if (f < 0.9 - EPS) return { ok: false, msg: `${num(s.A)} m² para ${num(s.Q)} m³/h dão ${num(100 * f, 0)}% de remoção. Eu pedi 90%. Mais área, ou a vazão no mínimo da produção.` };
           if (s.A > 36) return { ok: false, msg: s.Q === 36 && s.A === 40
             ? "Com 40 m² você atendeu à separação: 100%. Mas ocupou quatro módulos a mais do que os 90% pedem."
-            : `Com ${num(s.A)} m² você atendeu à separação (${num(100 * f, 0)}%), mas ocupou ${num(s.A - 36)} módulo(s) a mais do que o necessário${s.Q > 36 ? ". Trabalhar no mínimo de 36 m³/h ajuda" : ""}.` };
+            : `Com ${num(s.A)} m² você atendeu à separação (${num(100 * f, 0)}%), mas ocupou ${s.A === 37 ? "um módulo" : `${num(s.A - 36)} módulos`} a mais do que o necessário${s.Q > 36 ? ". Trabalhar no mínimo de 36 m³/h ajuda" : ""}.` };
           return { ok: true, msg: "Meta atingida: 0,9 × 36/36 = 0,90. São 36 m² para 90%. Para 100% seriam 40 m²." };
         },
         depois: {
@@ -274,7 +274,7 @@
       el.svg.innerHTML = def.desenho(s, et, this);
       el.leituras.innerHTML = this.leiturasAgora().map((l) => {
         const marca = this.marcas ? this.marcas(l) : "";
-        return `<div class="eq-leitura${marca ? " mudou" : ""}"><span>${l.rot}</span><strong>${l.oculto ? "?" : `${num(l.val)} ${l.un}`}${marca}</strong></div>`;
+        return `<div class="eq-leitura${marca ? " mudou" : ""}"><span>${l.rot}</span><strong>${l.oculto ? "?" : num(l.val) + (l.un === "%" ? "%" : " " + l.un)}${marca}</strong></div>`;
       }).join("");
       el.botoes.innerHTML = "";
       (et.botoes && !this.venceu ? et.botoes(s) : []).forEach((b) => {
@@ -292,7 +292,7 @@
       this.testes++;
       const controles = {};
       et.controles.forEach((c) => { controles[c.id] = s[c.id]; });
-      if (!this.primeiro) this.primeiro = { ...controles };
+      if (!this.primeiro) this.primeiro = { ...s };
       const r = et.avalia(s, this.ctx);
       if (et.aoTestar) et.aoTestar(s);
       const leit = this.leiturasAgora();
@@ -303,7 +303,7 @@
       this.op.som(r.ok ? "certo" : "erro");
       if (r.ok) {
         this.venceu = true;
-        this.ctx.hist[et.id] = { ...controles, testes: this.testes, primeiro: this.primeiro };
+        this.ctx.hist[et.id] = { ...s, testes: this.testes, primeiro: this.primeiro };
         el.avancar.style.display = "";
         el.avancar.textContent = et.depois ? "Explicar o resultado" : this.fila.length > 1 ? "Próximo desafio" : "Concluir";
       }

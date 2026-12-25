@@ -75,6 +75,7 @@
   const hubScreen = document.getElementById("hubScreen");
   const marioScreen = document.getElementById("marioScreen");
   const playScreen = document.getElementById("playScreen");
+  const equipScreen = document.getElementById("equipScreen");
   const victoryScreen = document.getElementById("victoryScreen");
 
   const avatarPicker = document.getElementById("avatarPicker");
@@ -167,6 +168,13 @@
   const wcShareBtn = document.getElementById("wcShareBtn");
   const wcCopyToast = document.getElementById("wcCopyToast");
   const wcReplayBtn = document.getElementById("wcReplayBtn");
+
+  const briefModal = document.getElementById("briefModal");
+  const bfTitulo = document.getElementById("bfTitulo");
+  const bfSub = document.getElementById("bfSub");
+  const bfModos = document.getElementById("bfModos");
+  const bfComecar = document.getElementById("bfComecar");
+  const bfFechar = document.getElementById("bfFechar");
 
   const retryModal = document.getElementById("retryModal");
   const refillBtn = document.getElementById("refillBtn");
@@ -316,7 +324,7 @@
   }
 
   function showScreen(el) {
-    [titleScreen, hubScreen, marioScreen, playScreen, victoryScreen].forEach((s) => s.classList.remove("active"));
+    [titleScreen, hubScreen, marioScreen, equipScreen, playScreen, victoryScreen].forEach((s) => s.classList.remove("active"));
     el.classList.add("active");
     window.scrollTo({ top: 0, behavior: "instant" });
     if (el === playScreen) requestAnimationFrame(resizeArena);
@@ -400,11 +408,11 @@
         </div>
         <div class="tc-name">${st.topic}</div>
         <div class="tc-world">${st.worldName}</div>
-        <div class="tc-arc"><span>🟢→🟡→👑</span><span>4 desafios</span></div>
+        <div class="tc-arc"><span>🟢→🟡→👑</span><span>${temMissao(idx) ? "🎛️ missão" : "4 desafios"}</span></div>
       `;
       card.addEventListener("click", () => {
         SFX.tap();
-        enterWorld(idx, false);
+        openBrief(idx);
       });
       hubGrid.appendChild(card);
     });
@@ -498,8 +506,51 @@
     avisoTimer = window.setTimeout(() => faseAviso.classList.remove("show"), ms);
   }
 
+  /* Antes de entrar: o que há no mundo e, em Operações I, qual das duas missões jogar. */
+  const temMissao = (idx) => STAGES[idx].id === 3;
+  let modoMissao = false; // true = os encontros acontecem no decantador
+  let briefIdx = 0;
+  let briefMissao = true;
+  function openModal(m, on = true) {
+    m.classList.toggle("open", on);
+    m.setAttribute("aria-hidden", on ? "false" : "true");
+  }
+  function openBrief(idx) {
+    briefIdx = idx;
+    briefMissao = temMissao(idx);
+    renderBrief();
+    openModal(briefModal);
+  }
+  function renderBrief() {
+    const st = STAGES[briefIdx];
+    bfTitulo.textContent = `${st.icon} ${st.worldName}`;
+    bfSub.textContent = briefMissao
+      ? "Regule o decantador: três metas do equipamento e uma previsão. A estrela vem do seu projeto."
+      : "Atravesse a fase, vença dois soldados e dê dois golpes no chefe.";
+    bfModos.innerHTML = "";
+    if (temMissao(briefIdx)) {
+      [[true, "🎛️ Missão do decantador", "vale a estrela"], [false, "⚔️ Batalha de perguntas", "Stokes e filtração, só treino"]].forEach(([m, t, d]) => {
+        const b = document.createElement("button");
+        b.type = "button";
+        b.className = "bf-op" + (briefMissao === m ? " on" : "");
+        b.innerHTML = `<strong>${t}</strong><small>${d}</small>`;
+        b.addEventListener("click", () => { SFX.tap(); briefMissao = m; renderBrief(); });
+        bfModos.appendChild(b);
+      });
+    }
+  }
+  bfFechar.addEventListener("click", () => { SFX.tap(); openModal(briefModal, false); });
+  bfComecar.addEventListener("click", () => {
+    SFX.tap();
+    openModal(briefModal, false);
+    const outra = modoMissao !== briefMissao && temMissao(briefIdx);
+    modoMissao = briefMissao;
+    enterWorld(briefIdx, outra);
+  });
+
   function enterWorld(idx, resetAll = false) {
     stageIdx = idx;
+    missaoCtx = novaMissaoCtx();
     if (resetAll || worldProgress[idx] >= 3) {
       worldProgress[idx] = 0;
       completedWorlds.delete(idx);
@@ -528,6 +579,7 @@
       if (!marioScreen.classList.contains("active")) return; // saiu para o mapa no meio do aviso
       phase = enemyKey;
       bossRound = 0;
+      if (modoMissao) { openMissao(); return; }
       showScreen(playScreen);
       loadEncounter();
     }, 480);
@@ -632,6 +684,8 @@
       case "pisao": SFX.stomp(); score += 10; fBurst(e.x, e.y, STAGES[stageIdx].color, 14, 90); fText(e.x, e.y - 12, "+10"); break;
       case "bandeira": SFX.flag(); fText(e.x, e.y - 54, "Ponto salvo"); faseRecargas = 0; break;
       case "cristal": SFX.coin(); gainCharge(5); fBurst(e.x, e.y, "#ddd6fe", 14, 90); fText(e.x, e.y - 10, "+5% ⚡"); break;
+      case "medidor": SFX.flag(); fBurst(e.x, e.y, "#67e8f9", 16, 90); avisa("Medidor de vazão instalado: agora dá para ler a taxa superficial."); break;
+      case "modulo": SFX.coin(); fBurst(e.x, e.y, "#22d3ee", 12, 80); fText(e.x, e.y - 8, `+8 m² (${e.n * 8} m²)`); break;
       case "porta": SFX.flag(); fText(j.x, j.y - 14, "Passagem aberta"); break;
       case "portaFechada": if (!faseAviso.classList.contains("show")) avisa(`Faltam ${e.falta} moléculas deste trecho para abrir a passagem.`); break;
       case "derreteu": SFX.superCharge(); fBurst(e.x, e.y, "#bae6fd", 26, 120); break;
@@ -674,7 +728,7 @@
     mCtx.scale(mDpr * v.k, mDpr * v.k);
     window.NATAL_DESENHO.desenha(mCtx, fase, cam, v.w, v.h, window.NATAL_FASES.TEMAS[stageIdx], STAGES[stageIdx], {
       retrato: portrait(selectedAvatarId), retratoChefe: portrait(STAGES[stageIdx].bossAvatarId), pintaRetrato: drawPortrait,
-      particulas: fParts, textos: fTexts, parado: !marioActive
+      particulas: fParts, textos: fTexts, parado: !marioActive, missao: modoMissao
     }, t);
     mCtx.restore();
   }
@@ -682,6 +736,43 @@
   /* -------------------------------------------------------------
    * 7. Pokémon RPG Menu + Street Fighter Battle Logic
    * ------------------------------------------------------------- */
+  /* Missão de Operações I: o que foi feito no percurso chega ao equipamento. */
+  const painel = new window.NATAL_EQUIPAMENTOS.Painel();
+  const novaMissaoCtx = () => ({ hist: {}, modulos: 0, medidor: false, salvo: null });
+  let missaoCtx = novaMissaoCtx();
+  const MISSAO_ETAPAS = { soldier1: [0], soldier2: [1], boss: [2, 3] };
+  const somEquip = (s) => { if (s === "certo") SFX.coin(); else if (s === "erro") SFX.bump(); else SFX.tap(); };
+
+  function openMissao() {
+    const def = window.NATAL_EQUIPAMENTOS.MISSAO_DECANTADOR;
+    missaoCtx.modulos = fase.modulos.filter(Boolean).length;
+    missaoCtx.medidor = fase.medidor;
+    showScreen(equipScreen);
+    painel.abre({
+      def, etapas: MISSAO_ETAPAS[phase], ctx: missaoCtx, salvo: missaoCtx.salvo,
+      rosto: STAGES[stageIdx].bossAvatarId ? avatarSrc(STAGES[stageIdx].bossAvatarId) : "",
+      som: somEquip,
+      aoResponder: () => {},
+      aoTestar: (ok, testes, estado) => {
+        missaoCtx.salvo = estado;
+        if (ok) { score += Math.max(60, 160 - 20 * (testes - 1)); xp += 50; gainCharge(20); }
+      },
+      aoEtapa: () => { missaoCtx.salvo = null; },
+      aoFim: () => {
+        if (phase === "boss") { worldDone(); return; }
+        const n = phase === "soldier1" ? 1 : 2;
+        worldProgress[stageIdx] = Math.max(worldProgress[stageIdx], n);
+        liberaGuarda(phase); snapCam();
+        openFase();
+      }
+    });
+  }
+  document.getElementById("eqVoltar").addEventListener("click", () => {
+    SFX.tap();
+    renderHub();
+    showScreen(hubScreen);
+  });
+
   function updateHud() {
     const st = STAGES[stageIdx];
     hudStage.textContent = `${stageIdx + 1}/8`;
@@ -1109,22 +1200,26 @@
       bossRound = 1;
       loadEncounter();
     } else {
-      // Boss defeated -> World Clear!
-      worldProgress[stageIdx] = 3;
-      completedWorlds.add(stageIdx);
-      if (completedWorlds.size >= STAGES.length) {
-        showVictory();
-      } else {
-        openWorldClear();
-      }
+      worldDone();
     }
   });
+
+  function worldDone() {
+    worldProgress[stageIdx] = 3;
+    // Em Operações I a estrela vem do equipamento; as perguntas são treino
+    if (!temMissao(stageIdx) || modoMissao) completedWorlds.add(stageIdx);
+    if (completedWorlds.size >= STAGES.length) showVictory(); else openWorldClear();
+  }
 
   function openWorldClear() {
     SFX.victory();
     const st = STAGES[stageIdx];
     wcTitle.textContent = `${st.icon} ${st.shortName} Concluída!`;
-    wcSub.textContent = `Você derrotou todos os desafios e deu K.O. em ${st.boss.name}!`;
+    wcSub.textContent = modoMissao
+      ? "O decantador voltou a funcionar: três metas atingidas e a ideia levada para uma nova vazão."
+      : completedWorlds.has(stageIdx)
+        ? `Você derrotou todos os desafios e deu K.O. em ${st.boss.name}!`
+        : "Treino concluído! A estrela deste mundo vem da missão do decantador.";
     wcXp.textContent = `+120 XP`;
     wcScore.textContent = score;
     wcDone.textContent = `${completedWorlds.size}/${STAGES.length}`;

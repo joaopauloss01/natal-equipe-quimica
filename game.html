@@ -119,6 +119,33 @@
     </div>
   </section>
 
+  <!-- ==================== 3B. EQUIPAMENTO ==================== -->
+  <section id="equipScreen" class="screen">
+    <div class="container">
+      <div class="eq-topo">
+        <div class="eq-cab">
+          <button id="eqVoltar" class="hud-pill" type="button">🗺️ Temas</button>
+          <div class="eq-nome"><span id="eqTitulo"></span><strong id="eqEtapa"></strong></div>
+        </div>
+        <p id="eqObjetivo" class="eq-objetivo"></p>
+        <svg id="eqSvg" class="eq-svg" viewBox="0 0 360 170" role="img" aria-label="Desenho do equipamento"></svg>
+      </div>
+      <div class="quest-card eq-painel" id="eqPainel">
+        <div class="eq-fala"><img id="eqRosto" alt="Professor(a) convidado(a)" /><p id="eqFala"></p></div>
+        <div id="eqPergunta" class="eq-pergunta"></div>
+        <div id="eqAjuste">
+          <div id="eqLeituras" class="eq-leituras"></div>
+          <div id="eqControles"></div>
+          <div id="eqBotoes" class="eq-botoes"></div>
+          <p id="eqMsg" class="eq-msg" role="status"></p>
+          <button id="eqTestar" class="btn btn-gold" type="button">🧪 Testar projeto</button>
+          <button id="eqAvancar" class="btn btn-primary" type="button">Próximo desafio</button>
+        </div>
+        <details class="eq-caderno"><summary>📓 Caderno de campo</summary><p id="eqCaderno"></p></details>
+      </div>
+    </div>
+  </section>
+
   <!-- ==================== 4. POKÉMON RPG + STREET FIGHTER ARENA ==================== -->
   <section id="playScreen" class="screen">
     <div class="container">
@@ -338,6 +365,19 @@
     </div>
   </div>
 
+  <!-- ==================== ANTES DA MISSÃO ==================== -->
+  <div id="briefModal" class="modal" role="dialog" aria-modal="true" aria-hidden="true">
+    <div class="modal-card brief-card">
+      <h2 class="modal-title gold-serif" id="bfTitulo"></h2>
+      <p class="modal-sub" id="bfSub"></p>
+      <div id="bfModos" class="bf-modos"></div>
+      <div class="victory-actions">
+        <button id="bfComecar" class="btn btn-primary" type="button">▶️ Começar</button>
+        <button id="bfFechar" class="btn btn-ghost" type="button">Escolher outro tema</button>
+      </div>
+    </div>
+  </div>
+
   <!-- ==================== RETRY MODAL (OUT OF HEARTS) ==================== -->
   <div id="retryModal" class="modal" role="dialog" aria-modal="true" aria-hidden="true">
     <div class="modal-card">
@@ -356,6 +396,7 @@
   <script src="js/plataforma.js"></script>
   <script src="js/fases.js"></script>
   <script src="js/plataforma-desenho.js"></script>
+  <script src="js/equipamentos.js"></script>
   <script src="js/game.js"></script>
 </body>
 </html>
