@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta name="robots" content="noindex" />
+<title>Teste de telas · Missão Natal Químico</title>
+<style>
+  body { margin: 0; background: #fff; color: #111; font: 13px/1.35 monospace; }
+  #aparelho { display: block; border: 0; background: #000; }
+  #saida { margin: 0; padding: 6px; white-space: pre-wrap; }
+</style>
+</head>
+<body>
+<!--
+  Abre o jogo dentro de um "aparelho" (iframe) do tamanho pedido e joga sozinho.
+  Exemplos:
+    telas.html?w=320&h=568&cena=batalha
+    telas.html?w=390&h=844&fonte=125&cena=batalha&mundo=2
+-->
+<iframe id="aparelho" title="Aparelho simulado" aria-hidden="true"></iframe>
+<pre id="saida" role="log">Rodando…</pre>
+<script src="telas.js"></script>
+</body>
+</html>

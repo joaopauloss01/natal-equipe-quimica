@@ -292,15 +292,15 @@ window.NATAL_STAGES = [
         {
           type: "choice",
           difficulty: "Difícil",
-          question: "1º Golpe no Chefe — Na filtração de torta incompressível a <strong>ΔP constante</strong> (Equação de Ruth), traçando o gráfico linear <strong>t/V versus V</strong>, o que determinam os coeficientes angular e linear?",
+          question: "1º Golpe no Chefe — Na filtração de torta incompressível a <strong>ΔP constante</strong> (Equação de Ruth), traçando o gráfico linear <strong>t/V versus V</strong>, o que os coeficientes angular e linear permitem estimar?",
           hint: "A torta cresce com o volume filtrado V; o meio filtrante já existe desde V = 0!",
           options: [
-            { text: "Angular: resistência específica da torta (α); Linear: resistência do meio filtrante (R<sub>m</sub>)", correct: true },
+            { text: "Angular: permite estimar a resistência específica da torta (α); Linear: a do meio filtrante (R<sub>m</sub>), conhecidos μ, C, A e ΔP", correct: true },
             { text: "Angular: viscosidade do sólido; Linear: queda de pressão crítica (ΔP<sub>c</sub>)", correct: false },
             { text: "Angular: resistência do meio (R<sub>m</sub>); Linear: resistência específica da torta (α)", correct: false },
             { text: "Angular: porosidade nula da torta; Linear: área total do decantador", correct: false }
           ],
-          explanation: "Em t/V = (μ α C / (2 A<sup>2</sup> ΔP))·V + (μ R<sub>m</sub> / (A ΔP)), a inclinação fornece α (torta) e o intercepto fornece R<sub>m</sub> (meio filtrante)."
+          explanation: "Em t/V = (μ α C / (2 A<sup>2</sup> ΔP))·V + μ R<sub>m</sub> / (A ΔP), a inclinação é μαC/(2A<sup>2</sup>ΔP) e o intercepto é μR<sub>m</sub>/(AΔP). Nenhum dos dois é α ou R<sub>m</sub> sozinho: com μ, C, A e ΔP conhecidos, os coeficientes permitem estimar os dois."
         },
         {
           type: "choice",
@@ -537,14 +537,14 @@ window.NATAL_STAGES = [
           type: "choice",
           difficulty: "Profundo",
           question: "Golpe Final (K.O.) — Existe alguma situação em que um <strong>CSTR exige menor volume que um PFR</strong> para a mesma conversão X?",
-          hint: "Pense em reações onde o próprio produto acelera a velocidade (curva F<sub>A0</sub>/(−r<sub>A</sub>) primeiro DESCE com X)!",
+          hint: "Pense em reações onde o próprio produto acelera a velocidade (a curva F<sub>A0</sub>/(−r<sub>A</sub>) DESCE até o X desejado)!",
           options: [
-            { text: "Sim! Em reações autocatalíticas (ou ordem efetiva negativa), onde (−r<sub>A</sub>) cresce inicialmente com X", correct: true },
+            { text: "Sim! Quando a taxa inicial é positiva e (−r<sub>A</sub>) cresce em todo o intervalo de 0 a X, como na autocatálise antes do pico da taxa", correct: true },
             { text: "Nunca! Pela 2ª Lei da Termodinâmica, o PFR é sempre menor", correct: false },
             { text: "Apenas em reações de ordem zero isotérmicas (onde CSTR e PFR diferem em 50%)", correct: false },
             { text: "Somente quando o volume do PFR é negativo", correct: false }
           ],
-          explanation: "Quando o produto catalisa a própria reação, operar em alta conversão intermediária (CSTR) mantém taxa maior que no início do PFR — tornando o retângulo menor que a área sob a curva!"
+          explanation: "Se a taxa só cresce de 0 até X, o CSTR trabalha inteiro na maior taxa do intervalo, e o retângulo fica menor que a área do PFR. Crescer só no começo não basta: passado o pico da taxa, a vantagem diminui e pode se inverter. Sem taxa inicial positiva, o PFR nem parte."
         }
       ]
     }

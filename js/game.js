@@ -1,35 +1,43 @@
 (() => {
   "use strict";
 
-  const STAGES = window.NATAL_STAGES || [];
+  const TRILHAS = window.NATAL_TRILHAS;
+  let STAGES = TRILHAS["1"].stages; // troca em defineTrilha
   const AVATAR_ORDER = [1, 4, 2, 6, 9, 5, 8, 3, 7];
 
   const params = new URLSearchParams(window.location.search);
   const urlAvatar = parseInt(params.get("avatar"), 10);
-  let selectedAvatarId = AVATAR_ORDER.includes(urlAvatar) ? urlAvatar : 9;
 
   /* -------------------------------------------------------------
-   * 1. Global Game State (persists across selected topics!)
+   * 1. Estado
+   *    P   = progresso permanente (progresso.js): estrelas, recordes, XP, aliados
+   *    att = tentativa atual do mundo aberto; é salva a cada objetivo
    * ------------------------------------------------------------- */
+  const { bits, deBits } = window.NATAL_PROGRESSO;
+  const SAVE = window.NATAL_PROGRESSO.abre();
+  let P = SAVE.dados;
+  const PROF = window.NATAL_PROFESSORES;
+  const TEC = PROF.TECNICAS;
+  const EQ = window.NATAL_EQUIPAMENTOS;
+  let selectedAvatarId = AVATAR_ORDER.includes(urlAvatar) ? urlAvatar : AVATAR_ORDER.includes(P.avatar) ? P.avatar : 9;
+  function defineTrilha(t) { P.trilha = TRILHAS[t] ? t : "1"; STAGES = TRILHAS[P.trilha].stages; }
+  defineTrilha(params.get("trilha") || P.trilha);
+  const REF = window.NATAL_REFORCO;
+  const mundo = (i) => P.trilhas[P.trilha].mundos[i];
+  const estrelas = () => P.trilhas[P.trilha].mundos.filter((m) => m.estrela).length;
+  let att = null;
   const MAX_HEARTS = 5;
   let stageIdx = 0;
   let phase = "soldier1"; // "soldier1" | "soldier2" | "boss"
   let bossRound = 0;      // 0 (2/2 HP) | 1 (1/2 HP)
   let hearts = MAX_HEARTS;
   let score = 0;
-  let xp = 0;
   let combo = 0;
   let superCharge = 50;
   let superArmed = false;
   let hintPotions = 3;
-  let totalAnswered = 0;
-  let firstTryCorrect = 0;
   let currentAttemptMissed = false;
   let locked = false;
-
-  const completedWorlds = new Set();
-  // progress per topic: 0 = before soldier1, 1 = soldier1 defeated, 2 = soldier2 defeated, 3 = boss defeated
-  const worldProgress = new Array(STAGES.length).fill(0);
 
   // Sequence puzzle state
   let seqPoolData = [];
@@ -47,6 +55,28 @@
   let particles = [];
   let floaters = [];
 
+  // Trava só do contra-ataque: `locked` também controla o botão de avanço.
+  let counterLock = false;
+  let hintShown = false;
+  let hintHelped = false;
+
+  // Temporizadores da batalha: tudo que for agendado aqui morre ao trocar de rodada.
+  const battleTimers = new Set();
+  function later(fn, ms) {
+    const id = window.setTimeout(() => { battleTimers.delete(id); fn(); }, ms);
+    battleTimers.add(id);
+    return id;
+  }
+  function clearBattleFx() {
+    battleTimers.forEach((id) => window.clearTimeout(id));
+    battleTimers.clear();
+    hitSparks = []; projectiles = []; superBeams = []; particles = []; floaters = [];
+    counterLock = false;
+    arenaWrap.classList.remove("shake", "mega-shake");
+    superFlash.classList.remove("active");
+    arcadeBanner.classList.remove("show");
+  }
+
   /* -------------------------------------------------------------
    * 2. DOM References
    * ------------------------------------------------------------- */
@@ -54,6 +84,7 @@
   const hubScreen = document.getElementById("hubScreen");
   const marioScreen = document.getElementById("marioScreen");
   const playScreen = document.getElementById("playScreen");
+  const equipScreen = document.getElementById("equipScreen");
   const victoryScreen = document.getElementById("victoryScreen");
 
   const avatarPicker = document.getElementById("avatarPicker");
@@ -71,11 +102,14 @@
   const marioTopicPill = document.getElementById("marioTopicPill");
   const marioScore = document.getElementById("marioScore");
   const marioSuper = document.getElementById("marioSuper");
+  const marioHearts = document.getElementById("marioHearts");
+  const marioDados = document.getElementById("marioDados");
   const marioCheckpointText = document.getElementById("marioCheckpointText");
   const skipToBattleBtn = document.getElementById("skipToBattleBtn");
-  const marioHeroHead = document.getElementById("marioHeroHead");
-  const marioHeroHeadImg = document.getElementById("marioHeroHeadImg");
+  const marioWrap = document.getElementById("marioWrap");
+  const faseAviso = document.getElementById("faseAviso");
   const marioEncounterFlash = document.getElementById("marioEncounterFlash");
+  const dpad = document.getElementById("dpad");
   const padLeft = document.getElementById("padLeft");
   const padRight = document.getElementById("padRight");
   const padJump = document.getElementById("padJump");
@@ -103,12 +137,9 @@
   const enemyHpText = document.getElementById("enemyHpText");
   const enemyHpTrail = document.getElementById("enemyHpTrail");
   const enemyHpFill = document.getElementById("enemyHpFill");
-  const heroSprite = document.getElementById("heroSprite");
-  const heroAvatarImg = document.getElementById("heroAvatarImg");
-  const bossSprite = document.getElementById("bossSprite");
-  const bossAvatarImg = document.getElementById("bossAvatarImg");
   const arenaStageTag = document.getElementById("arenaStageTag");
 
+  const questCard = document.getElementById("questCard");
   const enemyBadge = document.getElementById("enemyBadge");
   const stageTopic = document.getElementById("stageTopic");
   const enemyName = document.getElementById("enemyName");
@@ -124,6 +155,7 @@
   const questionPanel = document.getElementById("questionPanel");
   const questText = document.getElementById("questText");
   const superBtn = document.getElementById("superBtn");
+  const hintBtn = document.getElementById("hintBtn");
   const optionsList = document.getElementById("optionsList");
   const seqArea = document.getElementById("seqArea");
   const seqSlots = document.getElementById("seqSlots");
@@ -143,8 +175,31 @@
   const wcDone = document.getElementById("wcDone");
   const wcHubBtn = document.getElementById("wcHubBtn");
   const wcShareBtn = document.getElementById("wcShareBtn");
+  const wcAliado = document.getElementById("wcAliado");
   const wcCopyToast = document.getElementById("wcCopyToast");
   const wcReplayBtn = document.getElementById("wcReplayBtn");
+
+  const hubAviso = document.getElementById("hubAviso");
+  const hubEspecial = document.getElementById("hubEspecial");
+  const hubReiniciar = document.getElementById("hubReiniciar");
+  const reiniciaModal = document.getElementById("reiniciaModal");
+  const espModal = document.getElementById("espModal");
+  const espOpcoes = document.getElementById("espOpcoes");
+  const aliadoModal = document.getElementById("aliadoModal");
+  const aliadoOpcoes = document.getElementById("aliadoOpcoes");
+  const fasePoderes = document.getElementById("fasePoderes");
+  const eqPoderes = document.getElementById("eqPoderes");
+  const batPoderes = document.getElementById("batPoderes");
+  const acaoChefe = document.getElementById("acaoChefe");
+  const chefeAviso = document.getElementById("chefeAviso");
+  const bfPoderes = document.getElementById("bfPoderes");
+  const bfRecomecar = document.getElementById("bfRecomecar");
+  const briefModal = document.getElementById("briefModal");
+  const bfTitulo = document.getElementById("bfTitulo");
+  const bfSub = document.getElementById("bfSub");
+  const bfModos = document.getElementById("bfModos");
+  const bfComecar = document.getElementById("bfComecar");
+  const bfFechar = document.getElementById("bfFechar");
 
   const retryModal = document.getElementById("retryModal");
   const refillBtn = document.getElementById("refillBtn");
@@ -198,6 +253,9 @@
     return {
       tap: () => tone(760, 0.09, 0.08, "sine"),
       coin: () => { tone(987.77, 0.08, 0.1, "sine", 0); tone(1318.5, 0.18, 0.1, "sine", 0.06); },
+      spring: () => tone(260, 0.3, 0.1, "triangle", 0, 1100),
+      stomp: () => { tone(300, 0.1, 0.13, "square", 0, 120); tone(700, 0.1, 0.08, "sine", 0.05); },
+      flag: () => { tone(659.25, 0.12, 0.1, "triangle"); tone(880, 0.2, 0.1, "triangle", 0.1); },
       jump: () => tone(320, 0.14, 0.08, "triangle", 0, 560),
       bump: () => tone(190, 0.16, 0.12, "square", 0, 110),
       fight: () => { tone(330, 0.16, 0.14, "square", 0, 440); tone(659.25, 0.26, 0.15, "triangle", 0.11); },
@@ -242,8 +300,37 @@
    * 4. Utilities
    * ------------------------------------------------------------- */
   function avatarSrc(id) { return `assets/avatars/prof_${id}.jpg`; }
-  function getLevel() { return 1 + Math.floor(xp / 180); }
-  function getXpPct() { return Math.round(((xp % 180) / 180) * 100); }
+
+  // Cabeças recortadas dos retratos (rostos.js); null enquanto a imagem não carrega
+  const ROSTOS = window.NATAL_ROSTOS;
+  const portrait = (id) => (id ? ROSTOS.rosto(id) : null);
+
+  function getLevel() { return 1 + Math.floor(P.xp / 180); }
+  function getXpPct() { return Math.round(((P.xp % 180) / 180) * 100); }
+  // Cada recompensa sai uma única vez: repetir a fase não rende XP infinito
+  function ganhaXp(chave, n) {
+    const k = `${P.trilha}:${stageIdx}:${chave}`;
+    if (P.recompensas[k]) return 0;
+    P.recompensas[k] = 1;
+    P.xp += n;
+    if (att) att.xp += n;
+    return n;
+  }
+  // Acerto inicial, acerto com ajuda e domínio ficam em campos separados
+  function anotaResposta(chave, campo) {
+    const k = `${P.trilha}:${stageIdx}:${chave}`;
+    const r = P.respostas[k] || (P.respostas[k] = { inicial: false, ajuda: false, dominio: false });
+    if (campo === "inicial" && (r.ajuda || r.inicial)) return; // só a primeira vez conta como inicial
+    r[campo] = true;
+  }
+  function contaRespostas(idx = null) {
+    const ini = idx === null ? P.trilha + ":" : `${P.trilha}:${idx}:`;
+    const l = Object.entries(P.respostas).filter(([k]) => k.startsWith(ini) && /:(soldier\d|boss\d)$/.test(k)).map(([, r]) => r);
+    return { total: l.length, inicial: l.filter((r) => r.inicial).length, ajuda: l.filter((r) => r.ajuda).length, dominio: l.filter((r) => r.dominio).length };
+  }
+  const plural = (n, um, varios) => `${n} ${n === 1 ? um : varios}`;
+  const resumoRespostas = (c) => (c.total ? `🎯 ${c.inicial} de primeira${c.ajuda ? ` · 🧪 ${c.ajuda} com ajuda` : ""}${c.dominio ? ` · 💪 ${c.dominio} ${c.dominio === 1 ? "dominada" : "dominadas"} na retomada` : ""}` : "");
+  const chaveEncontro = () => (phase === "boss" ? "boss" + bossRound : phase);
 
   function shuffle(arr) {
     const a = arr.slice();
@@ -266,7 +353,7 @@
   }
 
   function showScreen(el) {
-    [titleScreen, hubScreen, marioScreen, playScreen, victoryScreen].forEach((s) => s.classList.remove("active"));
+    [titleScreen, hubScreen, marioScreen, equipScreen, playScreen, victoryScreen].forEach((s) => s.classList.remove("active"));
     el.classList.add("active");
     window.scrollTo({ top: 0, behavior: "instant" });
     if (el === playScreen) requestAnimationFrame(resizeArena);
@@ -284,26 +371,19 @@
     arenaWrap.classList.remove("shake", "mega-shake");
     void arenaWrap.offsetWidth;
     arenaWrap.classList.add(mega ? "mega-shake" : "shake");
-    window.setTimeout(() => arenaWrap.classList.remove("shake", "mega-shake"), 650);
+    later(() => arenaWrap.classList.remove("shake", "mega-shake"), 650);
   }
 
   function triggerSuperFlash() {
     superFlash.classList.remove("active");
     void superFlash.offsetWidth;
     superFlash.classList.add("active");
-    window.setTimeout(() => superFlash.classList.remove("active"), 700);
+    later(() => superFlash.classList.remove("active"), 700);
   }
 
-  function triggerHeroAnim(cls, pose = "idle", poseDur = 0.6) {
+  function setHeroPose(pose = "idle", dur = 0.6) {
     heroPose = pose;
-    heroPoseTimer = poseDur;
-    heroSprite.classList.remove("hero-idle", "hero-hadouken", "hero-super", "hero-hurt");
-    void heroSprite.offsetWidth;
-    heroSprite.classList.add(cls);
-    window.setTimeout(() => {
-      heroSprite.classList.remove(cls);
-      heroSprite.classList.add("hero-idle");
-    }, Math.max(460, poseDur * 1000));
+    heroPoseTimer = dur;
   }
 
   function getCurrentChallenge() {
@@ -325,6 +405,7 @@
       btn.innerHTML = `<img src="${avatarSrc(id)}" alt="Personagem cartoon de Natal" /><span class="check-dot">✓</span>`;
       btn.addEventListener("click", () => {
         selectedAvatarId = id;
+        P.avatar = id; SAVE.salva();
         SFX.tap();
         avatarPicker.querySelectorAll(".avatar-choice").forEach((el) => el.classList.remove("selected"));
         btn.classList.add("selected");
@@ -334,22 +415,56 @@
   }
   buildAvatarPicker();
 
+  const arvore = () => window.NATAL_ARVORE.svg({
+    acesas: STAGES.map((_, i) => mundo(i).estrela), cores: STAGES.map((s) => s.color), rostos: AVATAR_ORDER.map(avatarSrc),
+    rotulo: `Árvore da equipe com ${estrelas()} de ${STAGES.length} luzes acesas`
+  });
+
+  /* Primeira estrela: a mensagem do bonequinho escolhido, com o que a pessoa fez.
+   * Fica guardada e pode ser relida no mapa. O texto é o do cartão. */
+  function openMensagem() {
+    const m = P.mensagem, prof = m && PROF.PROFESSORES[m.avatar];
+    if (!prof) return;
+    msgRosto.src = avatarSrc(m.avatar);
+    msgTexto.textContent = prof.mensagem;
+    msgFeito.textContent = m.feito || "";
+    openModal(mensagemModal);
+  }
+  msgFechar.addEventListener("click", () => { SFX.tap(); openModal(mensagemModal, false); });
+  hubMensagem.addEventListener("click", () => { SFX.tap(); openMensagem(); });
+
   function renderHub() {
     hubAvatarImg.src = avatarSrc(selectedAvatarId);
     hubLvlText.textContent = `Nv. ${getLevel()}`;
-    hubScore.textContent = score;
-    hubCleared.textContent = `${completedWorlds.size}/${STAGES.length}`;
+    hubScore.textContent = P.trilhas[P.trilha].mundos.reduce((a, m) => a + m.recorde.pontos, 0);
+    hubCleared.textContent = `${estrelas()}/${STAGES.length}`;
     hubXpFill.style.width = `${getXpPct()}%`;
+
+    hubTrilhas.innerHTML = "";
+    Object.entries(TRILHAS).forEach(([id, t]) => {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "trilha-btn" + (id === P.trilha ? " on" : "");
+      b.setAttribute("aria-pressed", id === P.trilha ? "true" : "false");
+      b.innerHTML = `<strong>${t.icone} ${t.nome}</strong><small>${t.resumo}</small><small class="trilha-n">⭐ ${P.trilhas[id].mundos.filter((m) => m.estrela).length}/${t.stages.length}</small>`;
+      b.addEventListener("click", () => { SFX.tap(); defineTrilha(id); SAVE.salva(); renderHub(); });
+      hubTrilhas.appendChild(b);
+    });
+
+    const acesas = estrelas();
+    hubArvore.innerHTML = arvore();
+    hubLuzes.textContent = acesas >= STAGES.length ? "Árvore toda acesa!" : `${acesas} de ${STAGES.length} luzes acesas`;
+    hubMensagem.style.display = P.mensagem ? "" : "none";
 
     hubGrid.innerHTML = "";
     STAGES.forEach((st, idx) => {
-      const done = completedWorlds.has(idx);
-      const prog = worldProgress[idx];
+      const done = mundo(idx).estrela;
+      const t = mundo(idx).tentativa;
       const card = document.createElement("button");
       card.type = "button";
       card.className = "topic-card" + (done ? " done" : "");
       card.style.setProperty("--tc-color", st.color);
-      const statusText = done ? "✅ Concluído" : (prog > 0 ? `Em ${prog}/3` : "▶️ Jogar");
+      const statusText = t ? `⏸️ Parou em ${t.prog}/3` : done ? "⭐ Conquistada" : "▶️ Jogar";
       card.innerHTML = `
         <div class="tc-top">
           <span class="tc-icon">${st.icon}</span>
@@ -357,138 +472,298 @@
         </div>
         <div class="tc-name">${st.topic}</div>
         <div class="tc-world">${st.worldName}</div>
-        <div class="tc-arc"><span>🟢→🟡→👑</span><span>4 desafios</span></div>
+        <div class="tc-arc"><span>🟢→🟡→👑</span><span>${temMissao(idx) && valeEstrela(idx, true) ? "🎛️ missão" : "4 desafios"}</span></div>
       `;
       card.addEventListener("click", () => {
         SFX.tap();
-        enterWorld(idx, false);
+        rapida = false;
+        openBrief(idx);
       });
       hubGrid.appendChild(card);
     });
+    hubAviso.textContent = SAVE.aviso;
+    hubEspecial.style.display = P.especializacao ? "" : "none";
+    if (P.especializacao) { const e = PROF.ESPECIALIZACOES[P.especializacao]; hubEspecial.textContent = `${e.icone} ${e.nome}`; }
+    if (!P.especializacao && getLevel() >= 2) openEspecializacao();
   }
 
+  /* Nível 2: uma especialização, com custo e efeito à vista antes da escolha */
+  function openEspecializacao() {
+    espOpcoes.innerHTML = "";
+    Object.entries(PROF.ESPECIALIZACOES).forEach(([id, e]) => {
+      const b = document.createElement("button");
+      b.type = "button"; b.className = "bf-op";
+      b.innerHTML = `<strong>${e.icone} ${e.nome}</strong><small>Efeito: ${e.efeito}</small><small class="custo">Custo: ${e.custo}</small>`;
+      b.addEventListener("click", () => { P.especializacao = id; SAVE.salva(); SFX.superCharge(); openModal(espModal, false); renderHub(); });
+      espOpcoes.appendChild(b);
+    });
+    openModal(espModal);
+  }
+  hubReiniciar.addEventListener("click", () => { SFX.tap(); openModal(reiniciaModal); });
+  document.getElementById("reiniciaNao").addEventListener("click", () => { SFX.tap(); openModal(reiniciaModal, false); });
+  document.getElementById("reiniciaSim").addEventListener("click", () => {
+    const { trilha } = P;
+    P = SAVE.reinicia(); defineTrilha(trilha); P.avatar = selectedAvatarId; SAVE.salva();
+    att = null; openModal(reiniciaModal, false); renderHub();
+  });
+
+  /* Missão rápida: um tema já sorteado, direto para os detalhes.
+   * Expedição: o mapa com os oito mundos. O progresso é o mesmo. */
+  let rapida = false;
+  function sorteiaTema(menos = -1) {
+    const livres = STAGES.map((_, i) => i).filter((i) => i !== menos && !mundo(i).estrela);
+    const lista = livres.length ? livres : STAGES.map((_, i) => i).filter((i) => i !== menos);
+    return lista[Math.floor(Math.random() * lista.length)];
+  }
+  goRapidaBtn.addEventListener("click", () => { SFX.tap(); rapida = true; openBrief(sorteiaTema()); });
+  bfOutro.addEventListener("click", () => { SFX.tap(); openBrief(sorteiaTema(briefIdx)); });
   goHubBtn.addEventListener("click", () => {
     SFX.tap();
+    rapida = false;
     renderHub();
     showScreen(hubScreen);
   });
+  // O cartão já pergunta o modo: aqui o botão escolhido vem primeiro e em destaque
+  if (params.get("modo") === "expedicao") {
+    goRapidaBtn.before(goHubBtn);
+    goHubBtn.classList.replace("btn-primary", "btn-gold");
+    goRapidaBtn.classList.replace("btn-gold", "btn-ghost");
+  }
+  if (estrelas()) goHubSub.textContent = `continuar: ${estrelas()} de ${STAGES.length} luzes acesas`;
   hubBackTitleBtn.addEventListener("click", () => { SFX.tap(); showScreen(titleScreen); });
   victoryHubBtn.addEventListener("click", () => { SFX.tap(); renderHub(); showScreen(hubScreen); });
 
   /* -------------------------------------------------------------
-   * 6. Mario 2D Side-Scrolling Platformer World
+   * 6. Fase de plataforma (regras em plataforma.js, percursos em fases.js)
    * ------------------------------------------------------------- */
+  const PLAT = window.NATAL_PLATAFORMA;
   const marioCanvas = document.getElementById("marioCanvas");
   const mCtx = marioCanvas.getContext("2d");
+  const GUARDS = ["soldier1", "soldier2", "boss"];
   let mW = 360, mH = 260, mDpr = 1;
-  const WORLD_LEN = 1420;
-  let camX = 0;
   let marioActive = false;
-  let marioLocked = false;
+  let fase = null;         // estado do motor: continua o mesmo entre as batalhas
+  let faseAcum = 0;
+  let estacaoVista = false; // o botão "Operar" só aparece perto da estação
+  let faseRecargas = 0;    // recargas seguidas no mesmo trecho
+  let cam = { x: 0, y: 0 };
+  let fParts = [];
+  let fTexts = [];
   const input = { left: false, right: false, jump: false };
 
-  const player = { x: 70, y: 0, vx: 0, vy: 0, onGround: true, facing: 1 };
-  let marioPlatforms = [];
-  let marioMols = [];
-  let marioBlocks = [];
-  let marioHazards = [];
-  let marioEnemies = [];
-  let marioPopups = [];
-
   function resizeMario() {
-    const rect = marioCanvas.parentElement.getBoundingClientRect();
-    if (rect.width === 0 || rect.height === 0) return;
-    mDpr = Math.min(window.devicePixelRatio || 1, 2);
-    mW = rect.width;
-    mH = rect.height;
+    const w = marioWrap.clientWidth, h = marioWrap.clientHeight;
+    if (w === 0 || h === 0) return;
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    if (w === mW && h === mH && dpr === mDpr && marioCanvas.width === Math.floor(w * dpr)) return;
+    mW = w; mH = h; mDpr = dpr;
     marioCanvas.width = Math.floor(mW * mDpr);
     marioCanvas.height = Math.floor(mH * mDpr);
   }
+  if (window.ResizeObserver) new ResizeObserver(resizeMario).observe(marioWrap);
   window.addEventListener("resize", resizeMario);
 
-  function buildMarioWorld(resetEnemies = false) {
+  // O trecho final do percurso muda conforme a técnica de quem orienta o mundo
+  const tecnicaDoChefe = () => TEC[PROF.PROFESSORES[att.professor].tecnica];
+  const LISTAS = ["mols", "blocos", "dados", "cristais", "portas", "derretido", "modulos", "bandeiras", "mortos"];
+  function buildFase(salva) {
+    const tec = PROF.PROFESSORES[att.professor].tecnica;
+    fase = PLAT.novaFase(window.NATAL_FASES.montaFase(stageIdx, TEC[tec].acao === "fase" ? tec : null));
+    fParts = []; fTexts = []; faseAcum = 0; faseRecargas = 0;
+    fase.ima = P.especializacao === "exploracao";
+    if (salva) {
+      LISTAS.forEach((l) => { fase[l] = deBits(salva[l], fase[l].length); });
+      Object.assign(fase, { medidor: !!salva.medidor, molsPegas: salva.molsPegas || 0, molsTrecho: salva.molsTrecho || 0, t: salva.t || 0, tObst: salva.t || 0 });
+    }
+    GUARDS.forEach((k, i) => { if (i < att.prog) liberaGuarda(k); });
+    if (salva && salva.volta) { fase.volta = salva.volta; PLAT.renasce(fase); }
+    snapCam();
+  }
+  const guardaFase = () => {
+    const o = { medidor: fase.medidor, molsPegas: fase.molsPegas, molsTrecho: fase.molsTrecho, t: +fase.t.toFixed(1), volta: fase.volta };
+    LISTAS.forEach((l) => { o[l] = bits(fase[l]); });
+    return o;
+  };
+  // Salva a tentativa: chamado a cada objetivo (bandeira, batalha, equipamento, estação)
+  function salvaTentativa() {
+    if (!att || !fase) return;
+    Object.assign(att, { hearts, dicas: hintPotions, carga: superCharge, pontos: score, combo, missao: missaoCtx, fase: guardaFase() });
+    if (phase === "boss") att.bossRound = bossRound;
+    mundo(stageIdx).tentativa = att;
+    SAVE.salva();
+  }
+  window.addEventListener("pagehide", () => { if (att && !titleScreen.classList.contains("active")) salvaTentativa(); });
+  document.addEventListener("visibilitychange", () => { if (document.hidden && att) salvaTentativa(); });
+
+  // Depois da batalha: o guardião sai do caminho e o jogador segue dali
+  function liberaGuarda(key) {
+    const i = fase.mapa.guardas.findIndex((g) => g.key === key);
+    if (i < 0) return;
+    const g = fase.mapa.guardas[i];
+    fase.guardas[i] = true;
+    fase.volta = { x: g.x + 34, y: g.y - PLAT.FIS.alt };
+    PLAT.renasce(fase);
+    faseRecargas = 0;
+  }
+
+  function viewSize() {
+    const k = Math.max(0.5, Math.min(mW / 305, mH / 235));
+    return { k, w: mW / k, h: mH / k };
+  }
+  function camAlvo(v) {
+    const j = fase.j;
+    return {
+      x: Math.max(0, Math.min(fase.mapa.larg - v.w, j.x + j.face * 30 - v.w * 0.38)),
+      y: Math.min(345 - v.h, j.y - v.h * 0.5)
+    };
+  }
+  function snapCam() { cam = camAlvo(viewSize()); }
+
+  function renderFaseHud() {
     const st = STAGES[stageIdx];
-    const groundY = 200; // virtual world coordinate height = 240
-    if (resetEnemies) worldProgress[stageIdx] = 0;
-    const prog = worldProgress[stageIdx];
-
-    marioPlatforms = [
-      { x: 185, y: 148, w: 96, h: 14 },
-      { x: 525, y: 144, w: 112, h: 14 },
-      { x: 710, y: 114, w: 86, h: 14 },
-      { x: 960, y: 146, w: 108, h: 14 }
-    ];
-
-    marioMols = [
-      { x: 155, y: 170, taken: false },
-      { x: 232, y: 122, taken: false },
-      { x: 325, y: 170, taken: false },
-      { x: 575, y: 118, taken: false },
-      { x: 750, y: 88, taken: false },
-      { x: 905, y: 168, taken: false },
-      { x: 1014, y: 120, taken: false },
-      { x: 1110, y: 170, taken: false }
-    ];
-
-    marioBlocks = [
-      { x: 270, y: 92, w: 30, h: 30, hit: false, reward: "super" },
-      { x: 645, y: 92, w: 30, h: 30, hit: false, reward: "heart" }
-    ];
-
-    marioHazards = [
-      { x: 495, y: groundY - 6, w: 46 },
-      { x: 915, y: groundY - 6, w: 46 }
-    ];
-
-    marioEnemies = [
-      { key: "soldier1", x: 420, y: groundY, defeated: prog > 0, isBoss: false, color: st.soldier1.bodyColor },
-      { key: "soldier2", x: 830, y: groundY, defeated: prog > 1, isBoss: false, color: st.soldier2.bodyColor },
-      { key: "boss",     x: 1210, y: groundY, defeated: prog > 2, isBoss: true, color: st.boss.bodyColor }
-    ];
-
-    // Place player just past last defeated enemy
-    const spawnXs = [68, 455, 865, 1240];
-    player.x = spawnXs[Math.min(prog, 3)];
-    player.y = groundY - 36;
-    player.vx = 0;
-    player.vy = 0;
-    player.onGround = true;
-    player.facing = 1;
-    camX = Math.max(0, player.x - 100);
-    marioPopups = [];
-    marioLocked = false;
-    marioEncounterFlash.classList.remove("show");
-
-    marioHeroHeadImg.src = avatarSrc(selectedAvatarId);
     marioTopicPill.textContent = `${st.icon} ${st.shortName}`;
     marioScore.textContent = score;
     marioSuper.textContent = `${superCharge}%`;
-    marioCheckpointText.textContent = `Inimigos derrotados: ${Math.min(prog, 3)}/3`;
+    marioHearts.textContent = "❤️".repeat(hearts) + "🖤".repeat(Math.max(0, MAX_HEARTS - hearts));
+    marioDados.textContent = `${fase.dados.filter(Boolean).length}/${fase.dados.length}`;
+    marioCheckpointText.textContent = att.prog >= 2 ? "Falta o chefe" : `Soldados: ${att.prog}/2`;
+    renderPoderes("fase");
   }
 
-  function enterWorld(idx, resetAll = false) {
-    stageIdx = idx;
-    if (resetAll || worldProgress[idx] >= 3) {
-      worldProgress[idx] = 0;
-      completedWorlds.delete(idx);
+  let avisoTimer = 0;
+  function avisa(texto, ms = 2600) {
+    faseAviso.textContent = texto;
+    faseAviso.classList.add("show");
+    window.clearTimeout(avisoTimer);
+    avisoTimer = window.setTimeout(() => faseAviso.classList.remove("show"), ms);
+  }
+
+  /* Antes de entrar: o que há no mundo e, em Operações I, qual das duas missões jogar. */
+  const temMissao = (idx) => STAGES[idx].id === 3;
+  // A estrela de Operações I: na trilha 1 vem do equipamento, na 2 vem das perguntas
+  const valeEstrela = (idx, missao) => !temMissao(idx) || missao === (P.trilha === "1");
+  let modoMissao = false; // true = os encontros acontecem no decantador
+  let briefIdx = 0;
+  let briefMissao = true;
+  let briefAliado = null;
+  function openModal(m, on = true) {
+    m.classList.toggle("open", on);
+    m.setAttribute("aria-hidden", on ? "false" : "true");
+  }
+  function openBrief(idx) {
+    briefIdx = idx;
+    const t = mundo(idx).tentativa;
+    briefMissao = t ? t.modo === "missao" : temMissao(idx) && valeEstrela(idx, true);
+    briefAliado = t ? t.aliado : P.aliado;
+    renderBrief();
+    openModal(briefModal);
+  }
+  function renderBrief() {
+    const st = STAGES[briefIdx];
+    bfTitulo.textContent = `${st.icon} ${st.worldName}`;
+    bfSub.textContent = briefMissao
+      ? "Regule o decantador: três metas do equipamento e uma previsão. O percurso traz as peças."
+      : "Atravesse a fase, vença dois soldados e dê dois golpes no chefe.";
+    bfModos.innerHTML = "";
+    if (temMissao(briefIdx)) {
+      [[true, "🎛️ Missão do decantador", "três metas e uma previsão"], [false, "⚔️ Batalha de perguntas", P.trilha === "1" ? "Stokes e filtração" : "do diâmetro à remoção"]].forEach(([m, t, d]) => {
+        const b = document.createElement("button");
+        b.type = "button";
+        b.className = "bf-op" + (briefMissao === m ? " on" : "");
+        b.innerHTML = `<strong>${t}</strong><small>${d} · ${valeEstrela(briefIdx, m) ? "⭐ vale a estrela" : "treino, sem estrela"}</small>`;
+        b.addEventListener("click", () => { SFX.tap(); briefMissao = m; renderBrief(); });
+        bfModos.appendChild(b);
+      });
     }
-    hearts = MAX_HEARTS;
-    hintPotions = 3;
-    buildMarioWorld(false);
+    const t = mundo(briefIdx).tentativa, r = mundo(briefIdx).recorde;
+    const conv = t ? { id: t.professor, examinador: t.professor === selectedAvatarId } : PROF.convidado(briefIdx, selectedAvatarId);
+    const eu = TEC[PROF.PROFESSORES[selectedAvatarId].tecnica], dele = TEC[PROF.PROFESSORES[conv.id].tecnica];
+    const linha = (img, topo, tec, custo) => `<div class="bf-linha"><img src="${avatarSrc(img)}" alt=""><div><strong>${topo}: ${tec.icone} ${tec.nome}</strong><small>${tec.efeito}</small><small class="custo">Custo: ${custo}</small></div></div>`;
+    bfPoderes.innerHTML = linha(selectedAvatarId, "Seu poder", eu, "1 uso por missão")
+      + (briefAliado ? linha(briefAliado, "Aliado(a)", TEC[PROF.PROFESSORES[briefAliado].tecnica], `1 uso por missão e ${PROF.CUSTO_ALIADO}% da carga ⚡`) : "")
+      + `<div class="bf-linha chefe"><img src="${avatarSrc(conv.id)}" alt=""><div><strong>${conv.examinador ? "Você mesmo(a), em versão examinadora" : "Professor(a) convidado(a)"}: ${dele.icone} ${dele.nome}</strong><small>Vença para ter essa técnica como aliada.</small></div></div>`
+      + (r.pontos ? `<p class="bf-recorde">Recorde: ${r.pontos} pts · 📈 ${r.dados}/3 dados${r.tempo ? ` · ⏱️ ${r.tempo} s de percurso` : ""}</p>` : "");
+    if (P.aliados.length > 1) {
+      const d = document.createElement("div");
+      d.className = "bf-aliados";
+      d.innerHTML = getLevel() >= 3 ? "<small>Trocar aliado(a):</small>" : "<small>Troca de aliado(a) liberada no nível 3.</small>";
+      if (getLevel() >= 3) P.aliados.forEach((id) => {
+        const b = document.createElement("button");
+        b.type = "button"; b.className = "bf-rosto" + (id === briefAliado ? " on" : "");
+        const k = TEC[PROF.PROFESSORES[id].tecnica];
+        b.setAttribute("aria-label", k.nome);
+        b.innerHTML = `<img src="${avatarSrc(id)}" alt=""><span>${k.icone}</span>`;
+        b.addEventListener("click", () => { SFX.tap(); briefAliado = id; P.aliado = id; if (t) t.aliado = id; SAVE.salva(); renderBrief(); });
+        d.appendChild(b);
+      });
+      bfPoderes.insertBefore(d, bfPoderes.querySelector(".chefe"));
+    }
+    const continua = !!t && (t.modo === "missao") === briefMissao;
+    bfComecar.textContent = continua ? "▶️ Continuar de onde parei" : "▶️ Começar";
+    bfRecomecar.style.display = continua ? "" : "none";
+    bfOutro.style.display = rapida ? "" : "none";
+    bfFechar.textContent = rapida ? "🗺️ Ver os oito temas" : "Escolher outro tema";
+  }
+  bfFechar.addEventListener("click", () => {
+    SFX.tap(); openModal(briefModal, false);
+    if (rapida) { rapida = false; renderHub(); showScreen(hubScreen); }
+  });
+  bfComecar.addEventListener("click", () => {
+    SFX.tap();
+    openModal(briefModal, false);
+    enterWorld(briefIdx, briefMissao);
+  });
+  bfRecomecar.addEventListener("click", () => { SFX.tap(); openModal(briefModal, false); enterWorld(briefIdx, briefMissao, true); });
+
+  function novaTentativa(idx, missao) {
+    const an = P.especializacao === "analise", ex = P.especializacao === "exploracao";
+    return {
+      modo: missao ? "missao" : "perguntas", prog: 0, professor: PROF.convidado(idx, selectedAvatarId).id, aliado: P.aliado,
+      hearts: MAX_HEARTS, dicas: an ? 4 : ex ? 2 : 3, carga: 50, pontos: 0, combo: 0, xp: 0, bossRound: 0,
+      euUsei: false, aliadoUsou: false, protegido: false, folga: ex, dicaLivre: an, molsGastas: 0,
+      acaoFeita: false, estacao: null, missao: null, fase: null
+    };
+  }
+  // Recomeçar troca só a tentativa: a estrela e o recorde ficam
+  function enterWorld(idx, missao, zera = false) {
+    stageIdx = idx;
+    phase = "soldier1"; bossRound = 0;
+    const t = mundo(idx).tentativa;
+    const segue = !zera && t && (t.modo === "missao") === missao && PROF.PROFESSORES[t.professor];
+    att = segue ? { ...novaTentativa(idx, missao), ...t } : novaTentativa(idx, missao);
+    modoMissao = missao;
+    missaoCtx = { ...novaMissaoCtx(), ...(att.missao || {}) };
+    hearts = Math.max(1, Math.min(MAX_HEARTS, att.hearts)); hintPotions = att.dicas; superCharge = att.carga; score = att.pontos; combo = att.combo;
+    buildFase(segue ? att.fase : null);
+    salvaTentativa();
+    openFase();
+    if (!segue && att.folga) avisa("Exploração: o primeiro dano desta missão não conta.");
+  }
+  function openFase() {
+    if (att.prog >= 2 && !att.avisouChefe) {
+      att.avisouChefe = true;
+      const k = tecnicaDoChefe();
+      if (k.acao === "fase") avisa(`📣 ${k.icone} Professor(a): no próximo trecho ${k.aviso}`, 5200);
+    }
     marioActive = true;
+    marioEncounterFlash.classList.remove("show");
+    skipToBattleBtn.classList.remove("destaque");
     showScreen(marioScreen);
+    renderFaseHud();
   }
 
   function launchBattleFromMario(enemyKey) {
+    if (!marioActive) return;
     marioActive = false;
-    marioLocked = true;
     input.left = false; input.right = false; input.jump = false;
     marioEncounterFlash.classList.add("show");
     SFX.fight();
     window.setTimeout(() => {
       marioEncounterFlash.classList.remove("show");
+      if (!marioScreen.classList.contains("active")) return; // saiu para o mapa no meio do aviso
       phase = enemyKey;
-      bossRound = 0;
+      bossRound = enemyKey === "boss" ? att.bossRound || 0 : 0;
+      if (modoMissao) { openMissao(); return; }
       showScreen(playScreen);
       loadEncounter();
     }, 480);
@@ -496,27 +771,40 @@
 
   marioHubBtn.addEventListener("click", () => {
     marioActive = false;
+    salvaTentativa();
     SFX.tap();
     renderHub();
     showScreen(hubScreen);
   });
 
   skipToBattleBtn.addEventListener("click", () => {
-    const nextEnemy = marioEnemies.find((e) => !e.defeated);
-    launchBattleFromMario(nextEnemy ? nextEnemy.key : "boss");
+    att.atalho = true; // o tempo de percurso só vira recorde sem atalho
+    launchBattleFromMario(GUARDS[Math.min(att.prog, 2)]);
   });
 
-  // Ergonomic touch D-Pad bindings (prevents stuck-key bug if finger slides away)
-  function bindHold(el, prop) {
-    const down = (e) => { e.preventDefault(); input[prop] = true; el.classList.add("pressed"); };
-    const up = (e) => { e.preventDefault(); input[prop] = false; el.classList.remove("pressed"); };
-    el.addEventListener("pointerdown", down);
-    el.addEventListener("pointerup", up);
-    el.addEventListener("pointercancel", up);
-    el.addEventListener("pointerleave", up);
+  /* Direcional em uma peça só: dá para escorregar o dedo de um lado para o outro. */
+  function dpadAt(e) {
+    const r = dpad.getBoundingClientRect();
+    const right = e.clientX > r.left + r.width / 2;
+    input.left = !right; input.right = right;
+    padLeft.classList.toggle("pressed", !right);
+    padRight.classList.toggle("pressed", right);
   }
-  bindHold(padLeft, "left");
-  bindHold(padRight, "right");
+  function dpadOff() {
+    input.left = false; input.right = false;
+    padLeft.classList.remove("pressed"); padRight.classList.remove("pressed");
+  }
+  let dpadPointer = null;
+  dpad.addEventListener("pointerdown", (e) => {
+    e.preventDefault();
+    dpadPointer = e.pointerId;
+    try { dpad.setPointerCapture(e.pointerId); } catch { /* toque sintético */ }
+    dpadAt(e);
+  });
+  dpad.addEventListener("pointermove", (e) => { if (e.pointerId === dpadPointer) dpadAt(e); });
+  ["pointerup", "pointercancel", "lostpointercapture"].forEach((ev) => dpad.addEventListener(ev, (e) => {
+    if (e.pointerId === dpadPointer) { dpadPointer = null; dpadOff(); }
+  }));
   padJump.addEventListener("pointerdown", (e) => {
     e.preventDefault();
     input.jump = true;
@@ -525,297 +813,304 @@
   ["pointerup", "pointercancel", "pointerleave"].forEach((ev) => {
     padJump.addEventListener(ev, () => { input.jump = false; padJump.classList.remove("pressed"); });
   });
-  window.addEventListener("blur", () => { input.left = false; input.right = false; input.jump = false; });
+  marioScreen.addEventListener("contextmenu", (e) => e.preventDefault());
+  window.addEventListener("blur", () => { dpadOff(); input.jump = false; });
 
+  const KEYS = { ArrowLeft: "left", a: "left", ArrowRight: "right", d: "right", ArrowUp: "jump", " ": "jump", w: "jump" };
+  const keyOf = (e) => KEYS[e.key] || KEYS[e.key.toLowerCase()];
   window.addEventListener("keydown", (e) => {
-    if (!marioActive) return;
-    if (e.key === "ArrowLeft" || e.key.toLowerCase() === "a") input.left = true;
-    if (e.key === "ArrowRight" || e.key.toLowerCase() === "d") input.right = true;
-    if (e.key === "ArrowUp" || e.key === " " || e.key.toLowerCase() === "w") {
-      e.preventDefault();
-      input.jump = true;
+    if (!marioActive || !keyOf(e)) return;
+    e.preventDefault();
+    input[keyOf(e)] = true;
+  });
+  window.addEventListener("keyup", (e) => { if (keyOf(e)) input[keyOf(e)] = false; });
+
+  function fText(x, y, texto, cor) { fTexts.push({ x, y, texto, cor, vida: 0 }); }
+  function fBurst(x, y, cor, n = 10, v = 70) {
+    for (let i = 0; i < n; i++) {
+      const a = Math.random() * Math.PI * 2, s = v * (0.4 + Math.random());
+      fParts.push({ x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s - 20, r: 1.4 + Math.random() * 2.2, cor, vida: 0, max: 0.35 + Math.random() * 0.4 });
     }
-  });
-  window.addEventListener("keyup", (e) => {
-    if (e.key === "ArrowLeft" || e.key.toLowerCase() === "a") input.left = false;
-    if (e.key === "ArrowRight" || e.key.toLowerCase() === "d") input.right = false;
-    if (e.key === "ArrowUp" || e.key === " " || e.key.toLowerCase() === "w") input.jump = false;
-  });
+  }
+  function gainCharge(n) { superCharge = Math.min(100, superCharge + n); }
+
+  // Ligação tripla e a folga da Exploração seguram um dano, sem dar acerto
+  function seguraDano() {
+    if (att.protegido) { att.protegido = false; return "💞 Ligação tripla segurou"; }
+    if (att.folga) { att.folga = false; return "🧭 Primeiro dano perdoado"; }
+    return "";
+  }
+  function perdeCoracaoNaFase() {
+    const seguro = seguraDano();
+    if (seguro) { SFX.flag(); fText(fase.j.x, fase.j.y - 28, seguro, "#fbcfe8"); return; }
+    fText(fase.j.x, fase.j.y - 14, "-1 ❤️", "#fca5a5");
+    hearts--;
+    SFX.miss();
+    if (navigator.vibrate) navigator.vibrate(40);
+    if (hearts > 0) return;
+    // Ninguém fica preso: volta à última bandeira com a energia cheia
+    hearts = MAX_HEARTS;
+    faseRecargas++;
+    PLAT.renasce(fase);
+    if (faseRecargas >= 2) {
+      skipToBattleBtn.classList.add("destaque");
+      avisa("Trecho difícil? Dá para ir direto à batalha pelo botão de cima.", 4200);
+    } else avisa("Energia recarregada! De volta à última bandeira.");
+  }
+
+  function trataEvento(e) {
+    const j = fase.j;
+    switch (e.t) {
+      case "pulo": SFX.jump(); fBurst(j.x, j.y + 34, "#ffffff", 4, 34); break;
+      case "mola": SFX.spring(); fBurst(e.x, e.y, "#fca5a5", 8); break;
+      case "mol":
+        score += 5; gainCharge(P.especializacao === "analise" ? 2 : 4); SFX.coin();
+        fBurst(e.x, e.y, "#67e8f9", 6, 50);
+        break;
+      case "dado":
+        score += 60; gainCharge(10); SFX.superCharge(); ganhaXp("dado" + e.i, 10);
+        fBurst(e.x, e.y, "#fde047", 20, 110); fText(e.x, e.y - 16, "Dado de laboratório!");
+        break;
+      case "bloco":
+        SFX.coin(); fBurst(e.x, e.y, "#fde047", 10);
+        if (e.premio === "coracao") { hearts = Math.min(MAX_HEARTS, hearts + 1); fText(e.x, e.y - 8, "+1 ❤️"); }
+        else { gainCharge(20); fText(e.x, e.y - 8, "+20% ⚡"); }
+        break;
+      case "pisao": SFX.stomp(); score += 10; fBurst(e.x, e.y, STAGES[stageIdx].color, 14, 90); fText(e.x, e.y - 12, "+10"); break;
+      case "bandeira": SFX.flag(); fText(e.x, e.y - 54, "Ponto salvo"); faseRecargas = 0; salvaTentativa(); break;
+      case "cristal": SFX.coin(); gainCharge(5); fBurst(e.x, e.y, "#ddd6fe", 14, 90); fText(e.x, e.y - 10, "+5% ⚡"); break;
+      case "medidor": SFX.flag(); fBurst(e.x, e.y, "#67e8f9", 16, 90); avisa("Medidor de vazão instalado: agora dá para ler a taxa superficial."); break;
+      case "modulo": SFX.coin(); fBurst(e.x, e.y, "#22d3ee", 12, 80); fText(e.x, e.y - 8, `+8 m² (${e.n * 8} m²)`); break;
+      case "porta": SFX.flag(); fText(j.x, j.y - 14, "Passagem aberta"); break;
+      case "portaFechada": if (!faseAviso.classList.contains("show")) avisa(`Faltam ${e.falta} moléculas deste trecho para abrir a passagem.`); break;
+      case "derreteu": SFX.superCharge(); fBurst(e.x, e.y, "#bae6fd", 26, 120); break;
+      case "puloExtra": SFX.spring(); fBurst(e.x, e.y, "#fde047", 14, 90); break;
+      case "dano": fBurst(e.x, e.y + 14, "#f87171", 12, 90); perdeCoracaoNaFase(); break;
+      case "queda": perdeCoracaoNaFase(); snapCam(); break;
+      case "guarda": launchBattleFromMario(e.key); break;
+    }
+  }
 
   function updateAndDrawMario(dt, t) {
-    if (marioCanvas.width === 0 || Math.abs(marioCanvas.clientWidth - mW) > 2) resizeMario();
-    const st = STAGES[stageIdx];
-    const scaleY = mH / 240;
-    const scaleX = scaleY; // keep crisp proportions
-    const viewWorldW = mW / scaleX;
-    const groundY = 200;
-
-    if (!marioLocked) {
-      const accel = 225;
-      if (input.left) { player.vx = -accel; player.facing = -1; }
-      else if (input.right) { player.vx = accel; player.facing = 1; }
-      else player.vx *= 0.78;
-
-      if (input.jump && player.onGround) {
-        player.vy = -370;
-        player.onGround = false;
-        SFX.jump();
-      }
-
-      const prevY = player.y;
-      player.vy += 940 * dt;
-      player.x += player.vx * dt;
-      player.y += player.vy * dt;
-      player.x = Math.max(22, Math.min(WORLD_LEN - 26, player.x));
-
-      player.onGround = false;
-
-      // Ground collision
-      if (player.y + 36 >= groundY) {
-        player.y = groundY - 36;
-        player.vy = 0;
-        player.onGround = true;
-      }
-
-      // Platform top collisions
-      for (const pl of marioPlatforms) {
-        if (player.vy >= 0 && player.x + 12 > pl.x && player.x - 12 < pl.x + pl.w) {
-          if (prevY + 36 <= pl.y + 8 && player.y + 36 >= pl.y) {
-            player.y = pl.y - 36;
-            player.vy = 0;
-            player.onGround = true;
-          }
+    if (marioCanvas.width === 0 || !fase || !att) { resizeMario(); return; }
+    if (marioActive) {
+      faseAcum = Math.min(0.1, faseAcum + dt);
+      const ent = { esq: input.left, dir: input.right, pulo: input.jump };
+      let mudou = false;
+      while (faseAcum >= PLAT.PASSO && marioActive) {
+        faseAcum -= PLAT.PASSO;
+        PLAT.passo(fase, ent);
+        if (fase.eventos.length) {
+          const evs = fase.eventos.splice(0);
+          evs.forEach(trataEvento);
+          mudou = true;
         }
       }
-
-      // '?' Gift Blocks (bonk from below!)
-      for (const bl of marioBlocks) {
-        if (bl.hit) continue;
-        if (player.vy < 0 && player.x + 12 > bl.x && player.x - 12 < bl.x + bl.w) {
-          if (player.y <= bl.y + bl.h && prevY >= bl.y + bl.h - 16) {
-            bl.hit = true;
-            player.vy = 60;
-            SFX.coin();
-            if (bl.reward === "super") {
-              superCharge = Math.min(100, superCharge + 25);
-              marioPopups.push({ x: bl.x + 15, y: bl.y - 8, text: "+25% ⚡", life: 0 });
-            } else {
-              hearts = Math.min(MAX_HEARTS, hearts + 1);
-              marioPopups.push({ x: bl.x + 15, y: bl.y - 8, text: "+1 ❤️", life: 0 });
-            }
-            marioSuper.textContent = `${superCharge}%`;
-          }
-        }
-      }
-
-      // Collectible molecules
-      for (const m of marioMols) {
-        if (m.taken) continue;
-        if (Math.hypot(player.x - m.x, (player.y + 18) - m.y) < 28) {
-          m.taken = true;
-          score += 15;
-          superCharge = Math.min(100, superCharge + 10);
-          SFX.coin();
-          marioScore.textContent = score;
-          marioSuper.textContent = `${superCharge}%`;
-          marioPopups.push({ x: m.x, y: m.y - 6, text: "+15", life: 0 });
-        }
-      }
-
-      // Gentle frost/acid puddle bump (no frustrating death)
-      for (const hz of marioHazards) {
-        if (player.y + 36 >= groundY - 4 && player.x + 10 > hz.x && player.x - 10 < hz.x + hz.w) {
-          player.vy = -210;
-          player.x -= 28 * player.facing;
-          SFX.bump();
-          marioPopups.push({ x: player.x, y: player.y, text: "Opa!", life: 0 });
-        }
-      }
-
-      // Trigger Pokémon-style encounter upon reaching an undefeated enemy!
-      for (const en of marioEnemies) {
-        if (en.defeated) continue;
-        if (Math.abs(player.x - en.x) < 42) {
-          launchBattleFromMario(en.key);
-          break;
-        }
-      }
-
-      // Smooth camera tracking
-      const targetCam = player.x - viewWorldW * 0.34;
-      camX += (Math.max(0, Math.min(WORLD_LEN - viewWorldW, targetCam)) - camX) * 0.14;
+      const perto = !modoMissao && fase.estacaoPerto;
+      if (mudou || perto !== estacaoVista) { estacaoVista = perto; renderFaseHud(); }
     }
+    const v = viewSize(), alvo = camAlvo(v);
+    const e = 1 - Math.exp(-dt * 7);
+    cam.x += (alvo.x - cam.x) * e;
+    cam.y += (alvo.y - cam.y) * (1 - Math.exp(-dt * 5));
+    cam.x = Math.max(0, Math.min(fase.mapa.larg - v.w, cam.x));
 
-    // Draw world
-    mCtx.save();
-    mCtx.scale(mDpr, mDpr);
-
-    // Night winter sky
-    const sky = mCtx.createLinearGradient(0, 0, 0, mH);
-    sky.addColorStop(0, "#050d22");
-    sky.addColorStop(0.65, "#112852");
-    sky.addColorStop(1, "#1e3a6d");
-    mCtx.fillStyle = sky;
-    mCtx.fillRect(0, 0, mW, mH);
-
-    // Subtle colored aurora
-    const ag = mCtx.createRadialGradient(mW * 0.5, mH * 0.28, 10, mW * 0.5, mH * 0.28, mW * 0.6);
-    ag.addColorStop(0, st.color + "33");
-    ag.addColorStop(1, "rgba(0,0,0,0)");
-    mCtx.fillStyle = ag;
-    mCtx.fillRect(0, 0, mW, mH);
+    fParts.forEach((q) => { q.vida += dt; q.x += q.vx * dt; q.y += q.vy * dt; q.vy += 160 * dt; });
+    fParts = fParts.filter((q) => q.vida < q.max);
+    fTexts.forEach((q) => { q.vida += dt; });
+    fTexts = fTexts.filter((q) => q.vida < 1.2);
 
     mCtx.save();
-    mCtx.scale(scaleX, scaleY);
-    mCtx.translate(-camX, 0);
-
-    // Distant pine silhouettes (parallax vibe)
-    mCtx.fillStyle = "rgba(10, 22, 48, 0.72)";
-    for (let tx = 80; tx < WORLD_LEN; tx += 155) {
-      mCtx.beginPath();
-      mCtx.moveTo(tx, groundY - 76);
-      mCtx.lineTo(tx - 32, groundY);
-      mCtx.lineTo(tx + 32, groundY);
-      mCtx.closePath();
-      mCtx.fill();
-    }
-
-    // Snowy ground floor
-    mCtx.fillStyle = "#476a96";
-    mCtx.fillRect(0, groundY, WORLD_LEN, 48);
-    mCtx.fillStyle = "#dceaf7";
-    mCtx.fillRect(0, groundY, WORLD_LEN, 10);
-
-    // Platforms
-    for (const pl of marioPlatforms) {
-      mCtx.fillStyle = "#334e74";
-      mCtx.fillRect(pl.x, pl.y, pl.w, pl.h);
-      mCtx.fillStyle = "#e2f0fb";
-      mCtx.fillRect(pl.x, pl.y, pl.w, 6);
-    }
-
-    // '?' Gift Blocks
-    for (const bl of marioBlocks) {
-      mCtx.fillStyle = bl.hit ? "#475569" : "#f59e0b";
-      mCtx.strokeStyle = bl.hit ? "#94a3b8" : "#fef08a";
-      mCtx.lineWidth = 2;
-      mCtx.fillRect(bl.x, bl.y, bl.w, bl.h);
-      mCtx.strokeRect(bl.x, bl.y, bl.w, bl.h);
-      mCtx.fillStyle = "#fffbeb";
-      mCtx.font = "900 18px Nunito, sans-serif";
-      mCtx.textAlign = "center";
-      mCtx.textBaseline = "middle";
-      mCtx.fillText(bl.hit ? "✓" : "?", bl.x + bl.w / 2, bl.y + bl.h / 2 + 1);
-    }
-
-    // Bubbling puddles
-    for (const hz of marioHazards) {
-      mCtx.fillStyle = st.color;
-      mCtx.globalAlpha = 0.72 + 0.2 * Math.sin(t * 5);
-      mCtx.beginPath();
-      mCtx.ellipse(hz.x + hz.w / 2, groundY + 1, hz.w / 2, 7, 0, 0, Math.PI * 2);
-      mCtx.fill();
-      mCtx.globalAlpha = 1;
-    }
-
-    // Collectible molecules
-    for (const m of marioMols) {
-      if (m.taken) continue;
-      const my = m.y + Math.sin(t * 4 + m.x * 0.05) * 4;
-      mCtx.strokeStyle = "#67e8f9";
-      mCtx.fillStyle = "#fde047";
-      mCtx.lineWidth = 2;
-      mCtx.beginPath();
-      for (let k = 0; k < 6; k++) {
-        const a = (k / 6) * Math.PI * 2 + t * 1.4;
-        const px = m.x + Math.cos(a) * 9;
-        const py = my + Math.sin(a) * 9;
-        if (k === 0) mCtx.moveTo(px, py); else mCtx.lineTo(px, py);
-      }
-      mCtx.closePath();
-      mCtx.stroke();
-      mCtx.beginPath(); mCtx.arc(m.x, my, 3.5, 0, Math.PI * 2); mCtx.fill();
-    }
-
-    // Christmas Goal Flagpole at end of world
-    const fx = 1320;
-    mCtx.fillStyle = "#cbd5e1";
-    mCtx.fillRect(fx, groundY - 125, 5, 125);
-    mCtx.fillStyle = "#10b981";
-    mCtx.beginPath();
-    mCtx.moveTo(fx + 5, groundY - 122);
-    mCtx.lineTo(fx + 44, groundY - 104);
-    mCtx.lineTo(fx + 5, groundY - 86);
-    mCtx.closePath();
-    mCtx.fill();
-    mCtx.fillStyle = "#fde047";
-    mCtx.beginPath(); mCtx.arc(fx + 2.5, groundY - 128, 7, 0, Math.PI * 2); mCtx.fill();
-
-    // Enemy Checkpoints
-    for (const en of marioEnemies) {
-      if (en.defeated) continue;
-      const er = en.isBoss ? 22 : 16;
-      const ey = en.y - er + Math.sin(t * 4.5 + en.x) * 3;
-      mCtx.fillStyle = en.color;
-      mCtx.strokeStyle = en.isBoss ? "#fde047" : "#fff";
-      mCtx.lineWidth = en.isBoss ? 2.5 : 1.5;
-      mCtx.beginPath(); mCtx.arc(en.x, ey, er, 0, Math.PI * 2); mCtx.fill(); mCtx.stroke();
-      // eyes
-      mCtx.fillStyle = "#0f172a";
-      mCtx.beginPath(); mCtx.arc(en.x - 5, ey - 3, 2.5, 0, Math.PI * 2); mCtx.fill();
-      mCtx.beginPath(); mCtx.arc(en.x + 4, ey - 3, 2.5, 0, Math.PI * 2); mCtx.fill();
-      // crown or santa hat
-      mCtx.font = en.isBoss ? "18px serif" : "13px serif";
-      mCtx.textAlign = "center";
-      mCtx.fillText(en.isBoss ? "👑" : "🎅", en.x, ey - er - 4);
-    }
-
-    // Player body (below HTML head overlay!)
-    const swing = Math.abs(player.vx) > 20 ? Math.sin(t * 16) * 6 : 0;
-    mCtx.strokeStyle = "#1e293b";
-    mCtx.lineWidth = 6;
-    mCtx.lineCap = "round";
-    mCtx.beginPath();
-    mCtx.moveTo(player.x - 4, player.y + 22); mCtx.lineTo(player.x - 4 - swing, player.y + 35);
-    mCtx.moveTo(player.x + 4, player.y + 22); mCtx.lineTo(player.x + 4 + swing, player.y + 35);
-    mCtx.stroke();
-    mCtx.fillStyle = "#f8fafc";
-    mCtx.strokeStyle = "#334155";
-    mCtx.lineWidth = 1.6;
-    mCtx.fillRect(player.x - 9, player.y + 8, 18, 17);
-    mCtx.strokeRect(player.x - 9, player.y + 8, 18, 17);
-    mCtx.fillStyle = "#dc2626";
-    mCtx.fillRect(player.x - 9, player.y + 18, 18, 4);
-
-    // Popups
-    for (let i = marioPopups.length - 1; i >= 0; i--) {
-      const pp = marioPopups[i];
-      pp.life += dt;
-      mCtx.globalAlpha = Math.max(0, 1 - pp.life / 0.85);
-      mCtx.fillStyle = "#fef08a";
-      mCtx.font = "900 13px Nunito, sans-serif";
-      mCtx.textAlign = "center";
-      mCtx.fillText(pp.text, pp.x, pp.y - pp.life * 32);
-      mCtx.globalAlpha = 1;
-      if (pp.life >= 0.85) marioPopups.splice(i, 1);
-    }
-
+    mCtx.scale(mDpr * v.k, mDpr * v.k);
+    window.NATAL_DESENHO.desenha(mCtx, fase, cam, v.w, v.h, window.NATAL_FASES.TEMAS[stageIdx], STAGES[stageIdx], {
+      retrato: portrait(selectedAvatarId), retratoChefe: portrait(att.professor),
+      particulas: fParts, textos: fTexts, parado: !marioActive,
+      temEstacao: !modoMissao, estacaoFeita: !!att.estacao, escudo: att.protegido
+    }, t);
     mCtx.restore();
-    mCtx.restore();
-
-    // Sync HTML cartoon head overlay right onto the running/jumping body!
-    const headScreenX = (player.x - camX) * scaleX;
-    const headScreenY = (player.y - 4) * scaleY;
-    marioHeroHead.style.left = `${headScreenX}px`;
-    marioHeroHead.style.top = `${headScreenY}px`;
   }
 
   /* -------------------------------------------------------------
    * 7. Pokémon RPG Menu + Street Fighter Battle Logic
    * ------------------------------------------------------------- */
+  /* Missão de Operações I: o que foi feito no percurso chega ao equipamento. */
+  const painel = new EQ.Painel();
+  const novaMissaoCtx = () => ({ hist: {}, modulos: 0, medidor: false, salvo: null, feitas: [] });
+  let missaoCtx = novaMissaoCtx();
+  const MISSAO_ETAPAS = { soldier1: [0], soldier2: [1], boss: [2, 3] };
+  const somEquip = (s) => { if (s === "certo") SFX.coin(); else if (s === "erro") SFX.bump(); else SFX.tap(); };
+
+  function openMissao() {
+    const def = EQ.MISSAO_DECANTADOR;
+    let etapas = MISSAO_ETAPAS[phase].filter((i) => !missaoCtx.feitas.includes(def.etapas[i].id));
+    if (!etapas.length) etapas = MISSAO_ETAPAS[phase].slice(-1);
+    missaoCtx.modulos = fase.modulos.filter(Boolean).length;
+    missaoCtx.medidor = fase.medidor;
+    showScreen(equipScreen);
+    painel.abre({
+      def, etapas, ctx: missaoCtx, salvo: missaoCtx.salvo,
+      rosto: avatarSrc(att.professor), som: somEquip,
+      aoResponder: (id, primeira) => { anotaResposta(id, primeira ? "inicial" : "ajuda"); if (primeira) ganhaXp(id, 10); SAVE.salva(); },
+      aoTestar: (ok, testes, estado) => {
+        missaoCtx.salvo = estado;
+        if (ok) {
+          score += Math.max(60, 160 - 20 * (testes - 1)); ganhaXp("eq:" + estado.etapa, 50); gainCharge(20);
+          if (estado.etapa === "transfere") anotaResposta("eq:transfere", testes === 1 && !painel.guia ? "dominio" : "ajuda");
+        }
+        salvaTentativa();
+      },
+      aoEtapa: (id) => { missaoCtx.salvo = null; missaoCtx.feitas.push(id); salvaTentativa(); },
+      aoFim: () => { if (phase === "boss") worldDone(); else avancaMundo(); }
+    });
+    voltaEquip = () => { salvaTentativa(); renderHub(); showScreen(hubScreen); };
+    eqVoltar.textContent = "🗺️ Temas";
+    renderPoderes("equip");
+  }
+  const eqVoltar = document.getElementById("eqVoltar");
+  let voltaEquip = () => {};
+  eqVoltar.addEventListener("click", () => { SFX.tap(); voltaEquip(); });
+
+  // Soldado vencido (nas perguntas ou no equipamento): segue o percurso
+  function avancaMundo() {
+    att.prog = Math.max(att.prog, phase === "soldier1" ? 1 : 2);
+    liberaGuarda(phase); snapCam();
+    salvaTentativa();
+    openFase();
+  }
+
+  /* Estação do mundo: equipamento opcional no caminho, e também a ação de
+   * alguns professores entre os dois golpes. */
+  function openEstacao(etapa, { fim, volta, semPrevisao, rotuloVolta }) {
+    const base = window.NATAL_ESTACOES.ESTACOES[STAGES[stageIdx].id];
+    const etapas = base.etapas.slice();
+    if (semPrevisao) etapas[0] = { ...etapas[0], semPrevisao: true, titulo: "Só pelo medidor", fala: () => "Cobri o gráfico. A meta é a mesma: chegue nela lendo só o medidor." };
+    showScreen(equipScreen);
+    painel.abre({
+      def: { ...base, etapas }, etapas: [etapa], ctx: { hist: {} }, salvo: null, rosto: avatarSrc(att.professor), som: somEquip,
+      podePular: 4,
+      aoResponder: () => {}, aoEtapa: () => {},
+      aoTestar: (ok, testes) => { if (ok) { score += Math.max(20, 60 - 10 * (testes - 1)); gainCharge(30); } },
+      aoFim: () => fim(painel.venceu ? { resumo: base.resumo(painel.s), testes: painel.testes } : null)
+    });
+    voltaEquip = volta;
+    eqVoltar.textContent = rotuloVolta;
+    renderPoderes("equip");
+  }
+  function operaEstacao() {
+    marioActive = false;
+    const volta = () => { snapCam(); openFase(); };
+    openEstacao(0, {
+      rotuloVolta: "↩️ Percurso", volta,
+      fim: (r) => { if (r) { att.estacao = r; ganhaXp("estacao", 30); salvaTentativa(); } volta(); if (r) avisa("Equipamento ajustado: +30% de carga. O chefe vai saber disso."); }
+    });
+  }
+
+  /* -------------------------------------------------------------
+   * 6B. Técnicas do bonequinho e do aliado: uma vez por missão cada
+   * ------------------------------------------------------------- */
+  const LUGARES = { fase: "no percurso", equip: "em um equipamento", batalha: "na batalha" };
+  function poderDe(quem) {
+    const id = quem === "eu" ? selectedAvatarId : att.aliado;
+    if (!id) return null;
+    const chave = PROF.PROFESSORES[id].tecnica;
+    return { quem, id, chave, tec: TEC[chave], usado: quem === "eu" ? att.euUsei : att.aliadoUsou };
+  }
+  function renderPoderes(ctx) {
+    const cont = { fase: fasePoderes, equip: eqPoderes, batalha: batPoderes }[ctx];
+    cont.innerHTML = "";
+    if (!att) return;
+    ["eu", "aliado"].forEach((quem) => {
+      const p = poderDe(quem);
+      if (!p) return;
+      const aqui = p.tec.onde === "qualquer" || p.tec.onde === ctx;
+      if (ctx !== "fase" && !aqui) return; // fora do percurso, só mostra o que serve ali
+      if (ctx !== "fase" && p.chave === "mistura" && !P.aliados.some((id) => id !== att.aliado)) return; // sem ninguém para trocar
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "poder" + (p.usado ? " usado" : "") + (aqui ? "" : " fora");
+      b.innerHTML = `<img src="${avatarSrc(p.id)}" alt=""><span><strong>${p.tec.icone} ${p.tec.nome}</strong><small>${p.usado ? "já usado nesta missão" : aqui ? (quem === "eu" ? "1 uso" : `1 uso · ${PROF.CUSTO_ALIADO}% ⚡`) : "para o equipamento"}</small></span>`;
+      b.addEventListener("click", () => {
+        const r = usaPoder(p, ctx);
+        const diz = { fase: (t) => avisa(t, 3200), equip: (t) => painel.recado(t), batalha: (t) => { batRecado.textContent = t; } }[ctx];
+        if (r) diz(r);
+        if (ctx === "fase") renderFaseHud(); else renderPoderes(ctx);
+      });
+      cont.appendChild(b);
+    });
+    if (ctx === "fase" && !modoMissao && fase && fase.estacaoPerto) {
+      const b = document.createElement("button");
+      b.type = "button"; b.id = "operarBtn"; b.className = "poder operar";
+      b.innerHTML = `<span><strong>🎛️ Operar</strong><small>${att.estacao ? "refazer o ajuste" : "opcional: +30% ⚡"}</small></span>`;
+      b.addEventListener("click", () => { SFX.tap(); operaEstacao(); });
+      cont.prepend(b);
+    }
+  }
+  // Devolve o recado para o jogador. O uso só é gasto quando o efeito acontece.
+  function usaPoder(p, ctx) {
+    const { tec, chave, quem } = p;
+    if (p.usado) return "Essa técnica já foi usada nesta missão.";
+    if (tec.onde !== "qualquer" && tec.onde !== ctx) return `${tec.nome} funciona ${LUGARES[tec.onde]}.`;
+    if (quem === "aliado" && superCharge < PROF.CUSTO_ALIADO) return `Chamar o(a) aliado(a) custa ${PROF.CUSTO_ALIADO}% da carga, e você tem ${superCharge}%.`;
+    let recado = "";
+    if (chave === "pulso") {
+      if (!PLAT.derrete(fase)) return "Chegue mais perto de uma barreira de gelo.";
+      recado = "O gelo derreteu.";
+    } else if (chave === "ativacao") {
+      fase.puloExtra = 10; fase.puloExtraUsado = false;
+      recado = "Toque em PULAR de novo no ar: vale por 10 segundos, uma vez.";
+    } else if (chave === "cristal") {
+      fase.congelado = 5; recado = "Obstáculos paralisados por 5 segundos.";
+    } else if (chave === "ligacao") {
+      att.protegido = true; recado = "Um coração protegido no próximo erro ou tombo.";
+    } else if (chave === "catalise") {
+      const livres = fase.molsPegas - att.molsGastas;
+      if (livres < 3) return `São precisas 3 moléculas; você tem ${livres}.`;
+      if (superCharge >= 100) return "A carga já está em 100%.";
+      att.molsGastas += 3;
+      if (quem === "aliado") superCharge -= PROF.CUSTO_ALIADO;
+      gainCharge(40); recado = "3 moléculas viraram 40% de carga.";
+    } else if (chave === "mistura") {
+      const outros = P.aliados.filter((id) => id !== att.aliado);
+      if (!outros.length) return "Ainda não há outro aliado para trocar. Vença mais um chefe.";
+      openTrocaAliado(outros, ctx, quem);
+      return "";
+    } else {
+      const r = painel.tecnica(chave);
+      if (r !== true) return r;
+      recado = { espectro: "O que mudou desde o último teste aparece marcado.", equilibrio: "Ajuste anterior restaurado. Compare os dois.", estrela: "A curva prevista está no desenho." }[chave];
+    }
+    if (quem === "eu") att.euUsei = true;
+    else { att.aliadoUsou = true; if (chave !== "catalise") superCharge -= PROF.CUSTO_ALIADO; }
+    SFX.superCharge();
+    if (ctx === "batalha") updateHud();
+    salvaTentativa();
+    return recado;
+  }
+  function openTrocaAliado(outros, ctx, quem) {
+    const estava = marioActive;
+    marioActive = false;
+    const fecha = () => { openModal(aliadoModal, false); if (ctx === "fase") { marioActive = estava; renderFaseHud(); } else renderPoderes(ctx); };
+    aliadoOpcoes.innerHTML = "";
+    outros.forEach((id) => {
+      const k = TEC[PROF.PROFESSORES[id].tecnica];
+      const b = document.createElement("button");
+      b.type = "button"; b.className = "bf-op bf-com-rosto";
+      b.innerHTML = `<img src="${avatarSrc(id)}" alt=""><span><strong>${k.icone} ${k.nome}</strong><small>${k.efeito}</small><small class="custo">Custo: 1 uso e ${PROF.CUSTO_ALIADO}% da carga</small></span>`;
+      b.addEventListener("click", () => {
+        if (quem === "eu") att.euUsei = true; else superCharge = Math.max(0, superCharge - PROF.CUSTO_ALIADO);
+        att.aliado = id; att.aliadoUsou = false; // chega descansado; os dados coletados ficam
+        SFX.superCharge(); salvaTentativa(); fecha();
+      });
+      aliadoOpcoes.appendChild(b);
+    });
+    document.getElementById("aliadoFechar").onclick = () => { SFX.tap(); fecha(); };
+    openModal(aliadoModal);
+  }
+  const batRecado = document.getElementById("batRecado");
+
   function updateHud() {
     const st = STAGES[stageIdx];
-    hudStage.textContent = `${stageIdx + 1}/8`;
+    hudStage.textContent = `${stageIdx + 1}/${STAGES.length}`;
     hudLvl.textContent = `Nv.${getLevel()}`;
     hudHearts.textContent = "❤️".repeat(hearts) + "🖤".repeat(Math.max(0, MAX_HEARTS - hearts));
     hudScore.textContent = score;
@@ -825,20 +1120,23 @@
     heroHpText.textContent = `${hearts}/${MAX_HEARTS}`;
     heroHpFill.style.width = hpPct;
     heroHpTrail.style.width = hpPct;
-    heroAvatarImg.src = avatarSrc(selectedAvatarId);
 
     superFill.style.width = `${superCharge}%`;
     superText.textContent = `${superCharge}%`;
     superMeter.classList.toggle("ready", superCharge >= 100 || superArmed);
 
     hintCount.textContent = hintPotions;
-    cmdHint.disabled = hintPotions <= 0 || locked;
+    cmdHint.disabled = hintShown || hintPotions <= 0 || locked;
+    hintBtn.disabled = cmdHint.disabled;
+    hintBtn.textContent = hintShown
+      ? "🧪 Dica aberta acima"
+      : hintPotions > 0 ? `🧪 Usar dica (${hintPotions})` : "🧪 Sem dicas nesta missão";
     cmdSpecial.classList.toggle("ready", superCharge >= 100 && !superArmed);
     cmdSpecial.disabled = locked || (superCharge < 100 && !superArmed);
     cmdSpecialSub.textContent = superArmed
-      ? "SUPER ARMADO!"
+      ? "Pronto para disparar"
       : superCharge >= 100
-        ? "PRONTO! Usar agora"
+        ? "Carregado! Toque para usar"
         : `Carregando (${superCharge}%)`;
 
     updateSuperButton();
@@ -850,7 +1148,7 @@
       superBtn.style.display = "block";
       superBtn.disabled = true;
       superBtn.classList.add("armed");
-      superBtn.textContent = `🔥 ${STAGES[stageIdx].superName} ARMADO — Acerte para disparar!`;
+      superBtn.textContent = `🔥 ${STAGES[stageIdx].superName} Acerte para disparar!`;
       return;
     }
     if (superCharge >= 100 && !locked) {
@@ -858,8 +1156,8 @@
       superBtn.disabled = false;
       superBtn.classList.remove("armed");
       superBtn.textContent = enc.type === "sequence"
-        ? "⚡ ATIVAR SUPER ESPECIAL! (Trava a 1ª etapa + Ultra Golpe!)"
-        : "⚡ ATIVAR SUPER ESPECIAL! (Elimina 2 erradas + Ultra Golpe!)";
+        ? "⚡ Usar o especial: mostra a 1ª etapa"
+        : "⚡ Usar o especial: elimina 2 erradas";
     } else {
       superBtn.style.display = "none";
       superBtn.classList.remove("armed");
@@ -872,8 +1170,8 @@
     superCharge = 0;
     SFX.superCharge();
     triggerSuperFlash();
-    triggerHeroAnim("hero-super", "super", 1.1);
-    showBanner("SUPER CHARGE!", "super");
+    setHeroPose("super", 1.1);
+    showBanner("ESPECIAL ATIVADO!", "super");
 
     // Ensure question panel is open immediately
     pokeMenu.style.display = "none";
@@ -905,21 +1203,36 @@
   });
   cmdSpecial.addEventListener("click", activateSuper);
   superBtn.addEventListener("click", activateSuper);
-  cmdHint.addEventListener("click", () => {
-    if (hintPotions <= 0 || locked) return;
+  function useHint() {
+    if (hintShown || hintPotions <= 0 || locked) return;
     const enc = getCurrentChallenge();
     hintPotions--;
+    hintShown = true;
+    if (att.dicaLivre) att.dicaLivre = false; else hintHelped = true; // Análise: a primeira dica não conta como ajuda
     SFX.coin();
     hintText.innerHTML = enc.hint || "Releia o enunciado com calma e elimine os absurdos!";
     hintBox.style.display = "block";
     updateHud();
-  });
+    scrollQuestTo(hintBox);
+  }
+  cmdHint.addEventListener("click", useHint);
+  hintBtn.addEventListener("click", useHint);
+
+  // Rola só o painel da questão, nunca a página: a arena fica sempre à vista.
+  function scrollQuestTo(el, focus = false) {
+    if (focus) el.focus({ preventScroll: true });
+    const top = el.getBoundingClientRect().top - questCard.getBoundingClientRect().top + questCard.scrollTop - 10;
+    questCard.scrollTo({ top: Math.max(0, top), behavior: "smooth" });
+  }
+
   cmdRun.addEventListener("click", () => {
+    salvaTentativa();
     SFX.tap();
     renderHub();
     showScreen(hubScreen);
   });
   mapBtn.addEventListener("click", () => {
+    salvaTentativa();
     SFX.tap();
     renderHub();
     showScreen(hubScreen);
@@ -930,10 +1243,14 @@
     const isBoss = phase === "boss";
     const enc = getCurrentChallenge();
 
+    clearBattleFx();
     locked = false;
+    hintShown = false;
+    hintHelped = false;
     currentAttemptMissed = false;
     superArmed = false;
     seqFirstLocked = false;
+    questCard.scrollTop = 0;
     heroPose = "idle";
     heroPoseTimer = 0;
     enemyState = "idle";
@@ -943,22 +1260,27 @@
     pokeMenu.style.display = "grid";
     hintBox.style.display = "none";
     questionPanel.style.display = "none";
+    acaoChefe.style.display = "none";
+    batRecado.textContent = "";
     feedbackBox.className = "feedback-box";
+    chefeAviso.style.display = "none";
+    if (isBoss) {
+      const k = tecnicaDoChefe();
+      const antes = att.estacao ? `${att.estacao.resumo} ` : "";
+      chefeAviso.innerHTML = `<img src="${avatarSrc(att.professor)}" alt="Professor(a) convidado(a)"><p>${bossRound === 0
+        ? `${antes}${k.acao === "fase" ? `Você passou pelo trecho que mudei com ${k.icone} ${k.nome}. Agora, as perguntas.` : `📣 No próximo turno, ${k.aviso}`}`
+        : "Último golpe. Mostre que a ideia ficou."}</p>`;
+      chefeAviso.style.display = "";
+    }
+    renderPoderes("batalha");
 
     updateHud();
 
-    arenaStageTag.textContent = `Fase ${stageIdx + 1} · ${st.topic}`;
+    arenaStageTag.textContent = `Mundo ${stageIdx + 1} · ${st.shortName}`;
     stageTopic.textContent = `${st.icon} ${st.topic}`;
     enemyName.textContent = isBoss ? st.boss.name : enc.name;
-    questText.innerHTML = enc.question;
-
-    // Optional Professor Boss Portrait Overlay
-    if (isBoss && st.bossAvatarId) {
-      bossAvatarImg.src = avatarSrc(st.bossAvatarId);
-      bossSprite.style.display = "block";
-    } else {
-      bossSprite.style.display = "none";
-    }
+    const topico = REF.NOVO_TOPICO[`${P.trilha}:${stageIdx}:${chaveEncontro()}`];
+    questText.innerHTML = (topico ? `<span class="novo-topico">📌 Outro tópico: ${topico}</span>` : "") + enc.question;
 
     // Enemy HP bar
     const maxHp = isBoss ? 2 : 1;
@@ -989,7 +1311,7 @@
         b.className = "opt-btn";
         b.dataset.correct = opt.correct ? "true" : "false";
         b.innerHTML = `<span class="opt-key">${letters[i]}</span><span>${opt.text}</span>`;
-        b.addEventListener("click", () => handleChoice(opt.correct, b, enc));
+        b.addEventListener("click", () => handleChoice(opt, b, enc));
         optionsList.appendChild(b);
       });
     } else {
@@ -1074,11 +1396,14 @@
     const enc = getCurrentChallenge();
     const ok = seqSelected.every((poolIdx, pos) => seqPoolData[poolIdx].correctIndex === pos);
     renderSequenceUI(ok ? "ok" : "err");
-    resolveAnswer(ok, enc);
+    const fora = seqSelected.findIndex((poolIdx, pos) => seqPoolData[poolIdx].correctIndex !== pos);
+    resolveAnswer(ok, enc, ok ? "" : `${fora === 0 ? "" : fora === 1 ? "A 1ª etapa está certa. " : `As ${fora} primeiras etapas estão certas. `}${reforcoAtual().pistas[fora]}`);
   });
 
-  function handleChoice(isCorrect, btn, enc) {
-    if (locked) return;
+  const reforcoAtual = () => REF.REFORCO[`${P.trilha}:${stageIdx}:${chaveEncontro()}`];
+  function handleChoice(opt, btn, enc) {
+    const isCorrect = opt.correct;
+    if (locked || counterLock) return;
     if (isCorrect) {
       btn.classList.add("correct");
       optionsList.querySelectorAll(".opt-btn").forEach((b) => (b.disabled = true));
@@ -1086,11 +1411,12 @@
     } else {
       btn.classList.add("wrong");
       btn.disabled = true;
-      resolveAnswer(false, enc);
+      resolveAnswer(false, enc, reforcoAtual().pistas[enc.options.filter((o) => !o.correct).indexOf(opt)]);
     }
   }
 
-  function resolveAnswer(isCorrect, enc) {
+  let querRetomada = false;
+  function resolveAnswer(isCorrect, enc, pista = "") {
     const st = STAGES[stageIdx];
     const isBoss = phase === "boss";
     const isBossKO = isBoss && bossRound === 1;
@@ -1100,7 +1426,9 @@
       const usedSuper = superArmed;
       superArmed = false;
 
-      if (!currentAttemptMissed) { firstTryCorrect++; totalAnswered++; }
+      const ajudado = currentAttemptMissed || hintHelped || usedSuper;
+      anotaResposta(chaveEncontro(), ajudado ? "ajuda" : "inicial");
+      querRetomada = ajudado && !P.respostas[`${P.trilha}:${stageIdx}:${chaveEncontro()}`].dominio;
       combo++;
       if (!usedSuper) superCharge = Math.min(100, superCharge + 50);
 
@@ -1108,20 +1436,22 @@
       const bonus = (combo >= 2 ? 25 * combo : 0) + (usedSuper ? 150 : 0);
       const gained = basePts + bonus;
       score += gained;
-      xp += isBossKO ? 120 : (isBoss ? 80 : 50);
+      ganhaXp(chaveEncontro(), isBossKO ? 120 : (isBoss ? 80 : 50));
+      SAVE.salva();
       updateHud();
 
       if (usedSuper) {
         SFX.superBeam();
         triggerSuperFlash();
         triggerShake(true);
-        triggerHeroAnim("hero-super", "super", 0.95);
+        setHeroPose("super", 0.95);
         spawnSuperBeam(st.color);
-        spawnHitSpark(aW * 0.78, aH - 58, "#fde047", 1.45);
-        spawnBurst(aW * 0.78, aH - 58, st.color, 34);
+        const edge = enemyEdge();
+        spawnHitSpark(edge.x, edge.y, "#fde047", 1.1);
+        spawnBurst(edge.x, edge.y, st.color, 30);
       } else {
         SFX.hadouken();
-        triggerHeroAnim("hero-hadouken", "hadouken", 0.62);
+        setHeroPose("hadouken", 0.62);
         spawnProjectile("hero", st.color, true);
       }
 
@@ -1137,16 +1467,16 @@
         feedbackBox.className = "feedback-box visible ok";
         feedbackTitle.textContent = `💥 1º golpe acertado! Falta 1 golpe para o K.O.! (+${gained} pts)`;
         feedbackText.innerHTML = enc.explanation;
-        nextBtn.textContent = "🔥 Próximo Golpe no Chefe!";
+        nextBtn.textContent = querRetomada ? "Continuar" : "🔥 Continuar a luta";
       } else {
         // Final K.O. (Soldiers or Boss Round 2)
         enemyState = "dead";
-        enemyStateTimer = 1.4;
+        enemyStateTimer = KO_FALL;
         enemyHpFill.style.width = "0%";
         enemyHpTrail.style.width = "0%";
         enemyHpText.textContent = isBoss ? "0/2" : "0/1";
         showBanner(isBossKO ? (usedSuper ? "SUPER COMBO K.O.!" : "K.O.!") : st.moveName, isBossKO ? "ko" : "");
-        if (isBossKO) window.setTimeout(() => SFX.ko(), 260);
+        if (isBossKO) later(() => SFX.ko(), 260);
         spawnFloater(usedSuper ? `ULTRA +${gained}` : `+${gained}`, 0.74, 0.34, usedSuper ? "#67e8f9" : "#fde047");
 
         feedbackBox.className = "feedback-box visible ok";
@@ -1154,26 +1484,32 @@
           ? `🏆 K.O.! Chefe derrotado! (+${gained} pts)`
           : `✅ ${st.moveName} (+${gained} pts)`;
         feedbackText.innerHTML = enc.explanation;
-        nextBtn.textContent = isBossKO ? "🏆 Concluir Tema!" : "🏃 Voltar para a Fase 2D!";
+        // Com pergunta de reforço pela frente, o botão ainda não volta para o percurso
+        nextBtn.textContent = querRetomada ? "Continuar" : isBossKO ? "🏆 Concluir tema" : "Voltar ao jogo";
       }
     } else {
-      if (!currentAttemptMissed) { currentAttemptMissed = true; totalAnswered++; }
+      currentAttemptMissed = true;
       combo = 0;
-      hearts = Math.max(0, hearts - 1);
+      const seguro = seguraDano();
+      if (!seguro) hearts = Math.max(0, hearts - 1);
       updateHud();
       SFX.miss();
       triggerShake(false);
 
       enemyState = "attack";
       enemyStateTimer = 0.55;
-      triggerHeroAnim("hero-hurt", "hurt", 0.5);
+      setHeroPose("hurt", 0.5);
       spawnProjectile("enemy", "#bae6fd", false);
-      spawnFloater("-1 ❤️", 0.22, 0.34, "#f87171");
+      spawnFloater(seguro || "-1 ❤️", seguro ? 0.36 : 0.22, 0.34, seguro ? "#fbcfe8" : "#f87171");
+      if (seguro) renderPoderes("batalha");
       showBanner("CONTRA-ATAQUE!", "");
+      counterLock = true;
+      optionsList.classList.add("waiting");
+      later(() => { counterLock = false; optionsList.classList.remove("waiting"); }, 700);
 
       if (hearts <= 0) {
         locked = true;
-        window.setTimeout(() => {
+        later(() => {
           retryModal.classList.add("open");
           retryModal.setAttribute("aria-hidden", "false");
         }, 480);
@@ -1183,16 +1519,17 @@
       if (enc.type === "sequence") {
         locked = true;
         feedbackBox.className = "feedback-box visible err";
-        feedbackTitle.textContent = "❌ Ordem incorreta — tente de novo!";
-        feedbackText.innerHTML = "Use a 🧪 Dica se precisar! Clique abaixo para reorganizar.";
+        feedbackTitle.textContent = "❌ A ordem ainda não é essa. Tente de novo!";
+        feedbackText.textContent = pista;
         nextBtn.textContent = "🔄 Reorganizar etapas";
       } else {
         feedbackBox.className = "feedback-box visible err";
         feedbackTitle.textContent = "❌ Quase! Escolha outra alternativa.";
-        feedbackText.innerHTML = "O inimigo contra-atacou, mas você ainda pode acertar!";
+        feedbackText.textContent = pista;
         nextBtn.textContent = "👍 Continuar tentando";
       }
     }
+    scrollQuestTo(feedbackBox, true);
   }
 
   nextBtn.addEventListener("click", () => {
@@ -1200,6 +1537,7 @@
     const enc = getCurrentChallenge();
     if (!locked) {
       feedbackBox.classList.remove("visible");
+      scrollQuestTo(questText);
       return;
     }
 
@@ -1212,39 +1550,142 @@
       return;
     }
 
-    if (phase === "soldier1") {
-      worldProgress[stageIdx] = Math.max(worldProgress[stageIdx], 1);
-      buildMarioWorld(false);
-      marioActive = true;
-      showScreen(marioScreen);
-    } else if (phase === "soldier2") {
-      worldProgress[stageIdx] = Math.max(worldProgress[stageIdx], 2);
-      buildMarioWorld(false);
-      marioActive = true;
-      showScreen(marioScreen);
-    } else if (bossRound === 0) {
-      bossRound = 1;
-      loadEncounter();
-    } else {
-      // Boss defeated -> World Clear!
-      worldProgress[stageIdx] = 3;
-      completedWorlds.add(stageIdx);
-      if (completedWorlds.size >= STAGES.length) {
-        showVictory();
-      } else {
-        openWorldClear();
-      }
-    }
+    if (querRetomada) { querRetomada = false; openRetomada(prossegue); return; }
+    prossegue();
   });
+  function prossegue() {
+    if (phase !== "boss") avancaMundo();
+    else if (bossRound === 0) openAcaoChefe();
+    else worldDone();
+  }
+
+  /* Depois de um acerto com ajuda: a mesma habilidade com outro valor.
+   * Acertar de primeira registra domínio. Não custa coração e dá para pular. */
+  function openRetomada(depois) {
+    const chave = chaveEncontro(), { retomada } = reforcoAtual(), enc = getCurrentChallenge();
+    pokeMenu.style.display = "none"; questionPanel.style.display = "none"; hintBox.style.display = "none"; chefeAviso.style.display = "none";
+    acaoChefe.style.display = "";
+    questCard.scrollTop = 0;
+    let vai = false;
+    const segue = (rotulo, classe) => {
+      const b = document.createElement("button");
+      b.type = "button"; b.className = "btn " + classe; b.textContent = rotulo;
+      b.addEventListener("click", () => { if (vai) return; vai = true; SFX.tap(); acaoChefe.style.display = "none"; depois(); });
+      return b;
+    };
+    const pula = segue("Seguir sem responder", "btn-ghost eq-pula");
+    EQ.perguntaCurta(acaoChefe, retomada, (r) => {
+      if (r === "erro") { SFX.bump(); return; }
+      SFX.coin();
+      if (r === "primeira") {
+        anotaResposta(chave, "dominio");
+        ganhaXp("retomada:" + chave, 20); gainCharge(20); score += 40;
+        spawnFloater("Domínio!", 0.3, 0.34, "#86efac");
+      }
+      SAVE.salva(); updateHud();
+      pula.remove();
+      const b = segue(phase === "boss" ? "Continuar" : "Voltar ao jogo", "btn-primary eq-segue");
+      acaoChefe.appendChild(b);
+      scrollQuestTo(b);
+    });
+    const topo = document.createElement("div");
+    topo.className = "ret-topo";
+    topo.innerHTML = `<strong>🔁 Mesma ideia, outro valor</strong>${P.trilha === "2" ? `<small>A questão era: ${enc.question}</small>` : ""}`;
+    acaoChefe.prepend(topo);
+    acaoChefe.appendChild(pula);
+  }
+
+  /* A ação que o(a) professor(a) anunciou no turno anterior */
+  function openAcaoChefe() {
+    const segundo = () => {
+      att.acaoFeita = true; bossRound = 1;
+      salvaTentativa();
+      showScreen(playScreen);
+      loadEncounter();
+    };
+    const k = tecnicaDoChefe();
+    if (att.acaoFeita || k.acao === "fase") { segundo(); return; }
+    if (k.acao === "perturba" || k.acao === "semprevisao") {
+      openEstacao(k.acao === "perturba" ? 1 : 0, { semPrevisao: k.acao === "semprevisao", rotuloVolta: "🗺️ Temas", fim: segundo, volta: () => { salvaTentativa(); renderHub(); showScreen(hubScreen); } });
+      return;
+    }
+    const id = STAGES[stageIdx].id, lig = PROF.LIGACAO[id];
+    const perguntas = k.acao === "medida" ? [PROF.MEDIDA[id]] : k.acao === "sentido" ? [PROF.SENTIDO[id]] : [
+      { q: `<strong>${lig.v}</strong>: em que unidade?`, ops: lig.un, porque: "" },
+      { q: `<strong>${lig.v}</strong>: com que instrumento?`, ops: lig.ins, porque: "Variável, unidade e instrumento ligados." }
+    ];
+    clearBattleFx();
+    pokeMenu.style.display = "none"; questionPanel.style.display = "none"; hintBox.style.display = "none";
+    chefeAviso.innerHTML = `<img src="${avatarSrc(att.professor)}" alt="Professor(a) convidado(a)"><p>${k.icone} ${k.nome}!</p>`;
+    enemyBadge.textContent = `${k.icone} Ação do(a) professor(a)`;
+    acaoChefe.style.display = "";
+    enemyState = "attack"; enemyStateTimer = 0.6;
+    showBanner(k.nome, "super");
+    questCard.scrollTop = 0;
+    const faz = (i) => EQ.perguntaCurta(acaoChefe, { ...perguntas[i], ops: perguntas[i].ops.map((o) => (o.ok || o.pista ? o : { ...o, pista: "Não combina com essa variável. Tente outra." })) }, (r) => {
+      if (r === "erro") {
+        SFX.miss();
+        const seguro = seguraDano();
+        if (!seguro && hearts > 1) hearts--; // a ação do chefe nunca encerra a batalha
+        spawnFloater(seguro || "-1 ❤️", 0.24, 0.34, "#f87171");
+        updateHud();
+        return;
+      }
+      SFX.coin(); gainCharge(i === perguntas.length - 1 ? 20 : 0); score += 40; updateHud();
+      const b = document.createElement("button");
+      b.type = "button"; b.className = "btn btn-primary eq-segue";
+      b.textContent = i < perguntas.length - 1 ? "Continuar" : "🔥 Último golpe";
+      b.addEventListener("click", () => { SFX.tap(); if (i < perguntas.length - 1) faz(i + 1); else segundo(); });
+      acaoChefe.appendChild(b);
+      scrollQuestTo(b);
+    });
+    faz(0);
+  }
+
+  let ultimaVitoria = null;
+  function worldDone() {
+    if (!att) return; // segundo toque no mesmo botão
+    // Em Operações I a estrela vem do equipamento; as perguntas são treino
+    const m = mundo(stageIdx), vale = valeEstrela(stageIdx, modoMissao);
+    const dados = fase.dados.filter(Boolean).length, tempo = Math.round(fase.t);
+    const r = m.recorde, melhor = score > r.pontos;
+    m.recorde = { pontos: Math.max(r.pontos, score), dados: Math.max(r.dados, dados), tempo: att.atalho ? r.tempo : r.tempo ? Math.min(r.tempo, tempo) : tempo };
+    const nova = vale && !m.estrela;
+    if (vale) m.estrela = true;
+    const novoAliado = vale && att.professor !== selectedAvatarId && !P.aliados.includes(att.professor) ? att.professor : null;
+    if (novoAliado) { P.aliados.push(novoAliado); P.aliado = novoAliado; }
+    ultimaVitoria = { nova, vale, novoAliado, melhor, dados, xp: att.xp };
+    m.tentativa = null;
+    const primeira = nova && !P.mensagem;
+    if (primeira) {
+      const c = contaRespostas(stageIdx), partes = [];
+      if (modoMissao) partes.push("três metas do decantador");
+      else if (c.total) partes.push(`${c.inicial} de ${plural(c.total, "questão", "questões")} de primeira`);
+      if (dados) partes.push(plural(dados, "dado de laboratório", "dados de laboratório"));
+      P.mensagem = { avatar: selectedAvatarId, feito: `⭐ Sua primeira estrela: ${STAGES[stageIdx].worldName}${partes.length ? `, com ${partes.join(" e ")}` : ""}.` };
+    }
+    SAVE.salva();
+    att = null;
+    if (nova && estrelas() >= STAGES.length) showVictory(); else openWorldClear();
+    if (primeira) openMensagem(); // por cima do resultado
+  }
 
   function openWorldClear() {
     SFX.victory();
     const st = STAGES[stageIdx];
-    wcTitle.textContent = `${st.icon} ${st.shortName} Concluída!`;
-    wcSub.textContent = `Você derrotou todos os desafios e deu K.O. em ${st.boss.name}!`;
-    wcXp.textContent = `+120 XP`;
+    wcTitle.textContent = `${st.icon} Tema concluído: ${st.shortName}`;
+    wcSub.textContent = modoMissao
+      ? "O decantador voltou a funcionar: três metas atingidas e a ideia levada para uma nova vazão." + (ultimaVitoria.vale ? "" : " Nesta trilha, a estrela vem da batalha de perguntas.")
+      : ultimaVitoria.vale
+        ? `Você derrotou todos os desafios e deu K.O. em ${st.boss.name}!`
+        : "Treino concluído! Nesta trilha, a estrela deste mundo vem da missão do decantador.";
+    wcXp.textContent = `+${ultimaVitoria.xp}`;
+    const al = ultimaVitoria.novoAliado, k = al && TEC[PROF.PROFESSORES[al].tecnica];
+    wcAliado.innerHTML = (al ? `<div class="bf-linha"><img src="${avatarSrc(al)}" alt=""><div><strong>Novo(a) aliado(a): ${k.icone} ${k.nome}</strong><small>${k.efeito}</small></div></div>` : "")
+      + `<p class="bf-recorde">📈 ${ultimaVitoria.dados}/3 dados do percurso${ultimaVitoria.melhor ? " · 🏅 novo recorde" : ""}</p>`
+      + (modoMissao ? "" : `<p class="bf-recorde">${resumoRespostas(contaRespostas(stageIdx))}</p>`);
     wcScore.textContent = score;
-    wcDone.textContent = `${completedWorlds.size}/${STAGES.length}`;
+    wcDone.textContent = `${estrelas()}/${STAGES.length}`;
     wcCopyToast.textContent = "";
     worldClearModal.classList.add("open");
     worldClearModal.setAttribute("aria-hidden", "false");
@@ -1259,7 +1700,7 @@
   wcReplayBtn.addEventListener("click", () => {
     worldClearModal.classList.remove("open");
     worldClearModal.setAttribute("aria-hidden", "true");
-    enterWorld(stageIdx, true);
+    enterWorld(stageIdx, modoMissao, true);
   });
 
   refillBtn.addEventListener("click", () => {
@@ -1269,10 +1710,15 @@
     retryModal.classList.remove("open");
     retryModal.setAttribute("aria-hidden", "true");
     loadEncounter();
+    currentAttemptMissed = true; // recarregar não transforma a próxima resposta em acerto inicial
+    pokeMenu.style.display = "none";
+    questionPanel.style.display = "block";
   });
   retryMapBtn.addEventListener("click", () => {
     retryModal.classList.remove("open");
     retryModal.setAttribute("aria-hidden", "true");
+    hearts = MAX_HEARTS;
+    salvaTentativa();
     renderHub();
     showScreen(hubScreen);
   });
@@ -1282,17 +1728,24 @@
    * ------------------------------------------------------------- */
   function showVictory() {
     SFX.victory();
-    const acc = totalAnswered > 0 ? Math.round((firstTryCorrect / totalAnswered) * 100) : 100;
+    const cont = contaRespostas();
+    const acc = cont.total ? Math.round((cont.inicial / cont.total) * 100) : 100;
     let rank = "Grão-Mestre da Engenharia Química";
     if (acc < 60) rank = "Sobrevivente da Prova Final";
     else if (acc < 80) rank = "Especialista de Laboratório";
     else if (acc < 95) rank = "Professor(a) Padrão Ouro";
 
     victoryAvatarImg.src = avatarSrc(selectedAvatarId);
+    victoryArvore.innerHTML = arvore();
     victoryRank.textContent = `🏅 ${rank}`;
-    statScore.textContent = score;
+    const totalPontos = P.trilhas[P.trilha].mundos.reduce((a, m) => a + m.recorde.pontos, 0);
+    statScore.textContent = totalPontos;
     statAcc.textContent = `${acc}%`;
-    statStages.textContent = `${completedWorlds.size}/${STAGES.length}`;
+    statStages.textContent = `${estrelas()}/${STAGES.length}`;
+    const tr = TRILHAS[P.trilha], n = STAGES.length;
+    victoryBadge.textContent = `🏆 ${n} temas da trilha ${tr.nome}!`;
+    victoryMsg.innerHTML = `Você completou os ${n} temas e venceu ${plural(n, "chefe", "chefes")}, com ${plural(cont.total, "questão respondida", "questões respondidas")}${P.trilha === "1" ? " e a missão do decantador" : ""}: de ${tr.de} ${tr.ate}!`;
+    victoryConta.textContent = resumoRespostas(cont);
     copyToast.textContent = "";
     showScreen(victoryScreen);
     spawnVictoryFireworks();
@@ -1300,10 +1753,11 @@
 
   async function copyShareText(toastEl) {
     const cleanUrl = window.location.origin + window.location.pathname;
-    const acc = totalAnswered > 0 ? Math.round((firstTryCorrect / totalAnswered) * 100) : 100;
+    const cont = contaRespostas();
+    const acc = cont.total ? Math.round((cont.inicial / cont.total) * 100) : 100;
     const msg = [
-      `🎄⚗️ Completei ${completedWorlds.size}/${STAGES.length} temas na *Missão Natal Químico*!`,
-      `⭐ Pontuação: ${score} pts | Nível ${getLevel()}`,
+      `🎄⚗️ Completei ${estrelas()}/${STAGES.length} temas da trilha ${TRILHAS[P.trilha].nome} na *Missão Natal Químico*!`,
+      `⭐ Pontuação: ${P.trilhas[P.trilha].mundos.reduce((a, m) => a + m.recorde.pontos, 0)} pts | Nível ${getLevel()}`,
       `🎯 Precisão de 1ª tentativa: ${acc}%`,
       "",
       "Quero ver a equipe toda dando K.O. nos Chefes de Química e Eng. Química! 😄",
@@ -1380,29 +1834,59 @@
   let aW = 360, aH = 196, aDpr = 1;
 
   function resizeArena() {
-    const rect = bCanvas.parentElement.getBoundingClientRect();
-    if (rect.width === 0 || rect.height === 0) return;
-    aDpr = Math.min(window.devicePixelRatio || 1, 2);
-    aW = rect.width;
-    aH = rect.height;
+    const w = arenaWrap.clientWidth, h = arenaWrap.clientHeight;
+    if (w === 0 || h === 0) return; // tela oculta: não mexe no canvas
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    if (w === aW && h === aH && dpr === aDpr && bCanvas.width === Math.floor(w * dpr)) return;
+    aW = w; aH = h; aDpr = dpr;
     bCanvas.width = Math.floor(aW * aDpr);
     bCanvas.height = Math.floor(aH * aDpr);
   }
+  // Acompanha largura e altura (girar o aparelho, barra do navegador, fonte ampliada).
+  if (window.ResizeObserver) new ResizeObserver(resizeArena).observe(arenaWrap);
   window.addEventListener("resize", resizeArena);
+
+  /* Geometria única dos lutadores: desenho, feixe e faíscas usam os mesmos números.
+   * Os 30 px de baixo são a faixa do aviso, então ninguém pisa nela. */
+  const BANNER_STRIP = 30;
+  const HUD_STRIP = 50;
+  const KO_FALL = 0.55;
+  function fighterScale() {
+    return Math.max(0.62, Math.min(1.25, (aH - BANNER_STRIP - HUD_STRIP) / 100));
+  }
+  function floorY() { return aH - BANNER_STRIP; }
+  function heroHand() {
+    const k = fighterScale();
+    return { x: aW * 0.175 + 38 * k, y: floorY() - 36 * k };
+  }
+  function enemyGeo() {
+    const isBoss = phase === "boss";
+    const k = fighterScale();
+    const face = isBoss && att ? portrait(att.professor) : null;
+    // Com rosto, a figura do chefe é alta e estreita: pode crescer mais na largura
+    const r = face ? Math.min(aW * 0.115, 28.5 * k) : Math.min(aW * 0.085, (isBoss ? 30 : 25) * k);
+    return { x: aW * 0.79, y: floorY() - r * 1.12, r, face, isBoss };
+  }
+  function enemyEdge() {
+    const g = enemyGeo();
+    return { x: g.x - g.r * 1.12, y: g.y + g.r * 0.1 };
+  }
 
   function spawnProjectile(from, color, isWave = true) {
     const isHero = from === "hero";
+    const edge = enemyEdge();
     projectiles.push({
-      x: isHero ? aW * 0.25 : aW * 0.72,
-      y: aH - 56,
-      targetX: isHero ? aW * 0.77 : aW * 0.19,
+      x: isHero ? heroHand().x : edge.x,
+      y: edge.y,
+      targetX: isHero ? edge.x : heroHand().x - 14,
       color,
       isWave,
       progress: 0
     });
   }
   function spawnSuperBeam(color) {
-    superBeams.push({ startX: aW * 0.24, endX: aW * 0.84, y: aH - 56, color, life: 0, max: 0.78 });
+    // O feixe opaco termina na borda do corpo: nunca passa pelo rosto do alvo.
+    superBeams.push({ startX: heroHand().x, endX: enemyEdge().x, y: enemyEdge().y, color, life: 0, max: 0.78 });
   }
   function spawnHitSpark(x, y, color, scale = 1) {
     hitSparks.push({ x, y, color, scale, life: 0, max: 0.34 });
@@ -1476,89 +1960,106 @@
     c.restore();
   }
 
-  function drawHeroBody(c, st, t) {
-    const hx = aW * 0.175;
-    const baseY = aH - 20;
-    const bob = heroPose === "idle" ? Math.sin(t * 6.8) * 2.5 : 0;
-    const lean = heroPose === "hadouken" ? 11 : (heroPose === "super" ? 9 : (heroPose === "hurt" ? -9 : 0));
+  function drawHero(c, t) {
+    const k = fighterScale();
+    const bob = heroPose === "idle" ? Math.sin(t * 6.8) * 2 : 0;
+    const lean = { hadouken: 11, super: 9, hurt: -9 }[heroPose] || 0;
+    const shake = heroPose === "hurt" ? Math.sin(t * 50) * 3 : 0;
     const isSuperVisual = heroPose === "super" || superArmed;
 
     c.save();
-    c.translate(hx + lean, baseY + bob);
+    c.translate(aW * 0.175 + (lean + shake) * k, floorY() + bob);
+    c.scale(k, k);
 
     if (isSuperVisual) {
-      const grad = c.createRadialGradient(0, -44, 6, 0, -44, 54);
+      const grad = c.createRadialGradient(0, -48, 6, 0, -48, 58);
       grad.addColorStop(0, "rgba(253, 224, 71, 0.48)");
       grad.addColorStop(0.55, "rgba(103, 232, 249, 0.24)");
       grad.addColorStop(1, "rgba(103, 232, 249, 0)");
       c.fillStyle = grad;
-      c.beginPath(); c.ellipse(0, -46, 44, 60, 0, 0, Math.PI * 2); c.fill();
+      c.beginPath(); c.ellipse(0, -48, 48, 60, 0, 0, Math.PI * 2); c.fill();
     }
 
-    // Flowing red headband ribbons
+    // Cachecol ao vento, preso no pescoço
     c.strokeStyle = "#ef4444";
     c.lineWidth = 4;
     c.lineCap = "round";
     const wv = Math.sin(t * 9) * 4;
-    c.beginPath(); c.moveTo(-16, -68); c.quadraticCurveTo(-30, -70 + wv, -42, -62 - wv); c.stroke();
+    c.beginPath(); c.moveTo(-6, -46); c.quadraticCurveTo(-24, -52 + wv, -37, -43 - wv); c.stroke();
 
-    // Stance legs
+    // Pernas em guarda
     c.strokeStyle = "#1e293b";
     c.lineWidth = 9;
     c.beginPath();
-    c.moveTo(-6, -24); c.lineTo(-14, -3);
-    c.moveTo( 6, -24); c.lineTo( 16, -3);
+    c.moveTo(-6, -22); c.lineTo(-14, -3);
+    c.moveTo( 6, -22); c.lineTo( 16, -3);
     c.stroke();
 
-    // White karate/lab-coat torso
+    // Jaleco de luta
     c.fillStyle = "#f8fafc";
     c.strokeStyle = "#334155";
     c.lineWidth = 2;
     if (c.roundRect) { c.beginPath(); c.roundRect(-14, -50, 28, 30, 7); c.fill(); c.stroke(); }
     else { c.fillRect(-14, -50, 28, 30); c.strokeRect(-14, -50, 28, 30); }
-    c.fillStyle = "#dc2626"; c.fillRect(-14, -32, 28, 6);
-    c.fillStyle = "#ffd86b"; c.fillRect(-4, -33, 8, 8);
+    c.fillStyle = "#dc2626"; c.fillRect(-14, -30, 28, 6);
+    c.fillStyle = "#ffd86b"; c.fillRect(-4, -31, 8, 8);
 
-    // Arms & Gloves
+    // Braços e luvas
     c.strokeStyle = "#f8fafc"; c.lineWidth = 6.5;
     if (heroPose === "hadouken" || heroPose === "super") {
-      c.beginPath(); c.moveTo(8, -42); c.lineTo(28, -36); c.stroke();
-      c.fillStyle = "#dc2626"; c.beginPath(); c.arc(30, -36, 6.5, 0, Math.PI * 2); c.fill();
+      c.beginPath(); c.moveTo(8, -40); c.lineTo(28, -36); c.stroke();
+      c.fillStyle = "#dc2626"; c.beginPath(); c.arc(31, -36, 6.5, 0, Math.PI * 2); c.fill();
     } else {
       const p = Math.sin(t * 7.2) * 2.5;
-      c.beginPath(); c.moveTo(10, -42); c.lineTo(20, -46 - p); c.stroke();
-      c.fillStyle = "#dc2626"; c.beginPath(); c.arc(22, -47 - p, 6, 0, Math.PI * 2); c.fill();
+      c.beginPath(); c.moveTo(10, -40); c.lineTo(21, -42 - p); c.stroke();
+      c.fillStyle = "#dc2626"; c.beginPath(); c.arc(23, -43 - p, 6, 0, Math.PI * 2); c.fill();
+    }
+
+    // Cabeça: mesma transformação do corpo
+    const img = portrait(selectedAvatarId);
+    if (img) {
+      const gira = { hadouken: 0.1, super: 0.08, hurt: -0.2 }[heroPose] || Math.sin(t * 3.4) * 0.025;
+      ROSTOS.cabeca(c, img, 0, -44, 58, { gira, cor: heroPose === "hurt" ? "#ef4444" : null, forca: 0.28 });
+    }
+    else {
+      c.fillStyle = "#fcd9b6"; c.strokeStyle = "#ffd86b"; c.lineWidth = 2.5;
+      c.beginPath(); c.arc(0, -70, 21, 0, Math.PI * 2); c.fill(); c.stroke();
+      c.fillStyle = "#0f172a";
+      c.beginPath(); c.arc(-6, -72, 2.6, 0, Math.PI * 2); c.arc(8, -72, 2.6, 0, Math.PI * 2); c.fill();
+      c.fillStyle = "#dc2626"; c.beginPath(); c.arc(0, -76, 21, Math.PI, 0); c.fill();
     }
     c.restore();
   }
 
-  function drawEnemy(c, st, isBoss, t) {
-    if (enemyState === "dead" && enemyStateTimer <= 0) return;
-
+  function drawEnemy(c, st, t) {
+    const g = enemyGeo();
+    const { r, face, isBoss } = g;
     const enc = isBoss ? st.boss : getCurrentChallenge();
-    let ex = aW * 0.79;
-    const baseY = aH - 20;
-    const bounce = enemyState === "idle" ? Math.sin(t * 5.6) * (isBoss ? 4 : 3) : 0;
-    const r = Math.min(aW * (isBoss ? 0.088 : 0.072), aH * (isBoss ? 0.16 : 0.135));
-    let scale = 1, rot = 0;
+    const down = enemyState === "dead";
+    let ex = g.x, ey = g.y, rot = 0;
 
-    if (enemyState === "dead") {
-      const k = 1 - enemyStateTimer / 1.4;
-      ex += k * 42;
-      rot = k * 0.75;
-      scale = Math.max(0.1, enemyStateTimer / 1.4);
+    if (down) {
+      // Cai, deita e fica no chão até o jogador tocar no botão de avanço.
+      const k = 1 - enemyStateTimer / KO_FALL;
+      const e = k * k * (3 - 2 * k);
+      rot = e * 1.42;
+      ex -= e * r * (face ? 0.9 : 0.2);
+      ey += e * r * (face ? 0.4 : 0.16) - Math.sin(k * Math.PI) * r * 0.5;
     } else if (enemyState === "hurt") {
       ex += Math.sin(t * 45) * 6;
+      rot = 0.12;
     } else if (enemyState === "attack") {
       ex -= 20;
+      rot = -0.12;
+    } else {
+      ey += Math.sin(t * 5.6) * (isBoss ? 3 : 2.5);
     }
 
     c.save();
-    c.translate(ex, baseY - r * 1.28 + bounce);
+    c.translate(ex, ey);
     c.rotate(rot);
-    c.scale(scale, scale);
 
-    if (isBoss) {
+    if (isBoss && !down) {
       const aura = c.createRadialGradient(0, 0, r * 0.4, 0, 0, r * 2.0);
       aura.addColorStop(0, "rgba(255, 216, 107, 0.48)");
       aura.addColorStop(1, "rgba(255, 216, 107, 0)");
@@ -1566,38 +2067,55 @@
       c.beginPath(); c.arc(0, 0, r * 2.0, 0, Math.PI * 2); c.fill();
     }
 
-    // Body
-    const showBodyOnly = isBoss && st.bossAvatarId;
-    c.fillStyle = enemyState === "hurt" ? "#ffffff" : enc.bodyColor;
-    c.strokeStyle = isBoss ? "#ffd86b" : "rgba(255,255,255,0.65)";
-    c.lineWidth = isBoss ? 3 : 2;
-    c.beginPath(); c.arc(0, r * 0.1, r, 0, Math.PI * 2); c.fill(); c.stroke();
+    if (face) {
+      // Chefe com o rosto do(a) professor(a): corpo inteiro, pescoço em -0,43 r
+      c.save();
+      c.translate(0, r * 1.12);
+      ROSTOS.corpoChefe(c, r * 1.55, { cor: enemyState === "hurt" ? "#ffffff" : enc.bodyColor, faixa: enc.accent, t, golpe: enemyState === "attack", caido: down });
+      c.restore();
+      const gira = down ? 0.12 : { hurt: 0.16, attack: -0.12 }[enemyState] || Math.sin(t * 2.8) * 0.03;
+      c.save();
+      c.translate(0, -r * 0.38);
+      c.rotate(gira);
+      ROSTOS.cabeca(c, face, 0, 0, r * 1.75, { cor: down ? "#1e293b" : enemyState === "hurt" ? "#ffffff" : null, forca: down ? 0.3 : 0.5 });
+      drawCrown(c, 0, -r * 1.62, r * 0.42);
+      c.restore();
+    } else {
+      // Corpo redondo dos ajudantes (e do chefe, se o rosto não carregar)
+      c.fillStyle = enemyState === "hurt" ? "#ffffff" : enc.bodyColor;
+      c.strokeStyle = isBoss ? "#ffd86b" : "rgba(255,255,255,0.65)";
+      c.lineWidth = isBoss ? 3 : 2;
+      c.beginPath(); c.arc(0, r * 0.1, r, 0, Math.PI * 2); c.fill(); c.stroke();
 
-    // Scarf / Belt
-    c.fillStyle = enc.accent;
-    c.fillRect(-r * 0.72, r * 0.4, r * 1.44, r * 0.25);
+      // Cachecol
+      c.fillStyle = enc.accent;
+      c.fillRect(-r * 0.72, r * 0.4, r * 1.44, r * 0.25);
 
-    // Fighting Gloves
-    const gp = Math.sin(t * 7) * 2.5;
-    c.fillStyle = isBoss ? "#f59e0b" : "#38bdf8";
-    c.beginPath(); c.arc(-r * 1.02, r * 0.1 + gp, r * 0.32, 0, Math.PI * 2); c.fill();
+      // Luvas
+      const gp = down ? r * 0.7 : Math.sin(t * 7) * 2.5;
+      c.fillStyle = isBoss ? "#f59e0b" : "#38bdf8";
+      c.beginPath(); c.arc(-r * 1.02, r * 0.1 + gp, r * 0.32, 0, Math.PI * 2); c.fill();
 
-    if (!showBodyOnly) {
-      c.fillStyle = "#0f172a";
-      c.beginPath(); c.arc(-r * 0.3, -r * 0.08, r * 0.13, 0, Math.PI * 2); c.fill();
-      c.beginPath(); c.arc( r * 0.26, -r * 0.08, r * 0.13, 0, Math.PI * 2); c.fill();
-      c.fillStyle = "#fff";
-      c.beginPath(); c.arc(-r * 0.34, -r * 0.12, r * 0.05, 0, Math.PI * 2); c.fill();
-      c.beginPath(); c.arc( r * 0.22, -r * 0.12, r * 0.05, 0, Math.PI * 2); c.fill();
-
-      c.fillStyle = isBoss ? "#ffd86b" : "#dc2626";
-      if (isBoss) {
-        c.beginPath();
-        c.moveTo(-r * 0.56, -r * 0.72); c.lineTo(-r * 0.62, -r * 1.38);
-        c.lineTo(-r * 0.18, -r * 1.04); c.lineTo(0, -r * 1.5);
-        c.lineTo(r * 0.18, -r * 1.04); c.lineTo(r * 0.62, -r * 1.38);
-        c.lineTo(r * 0.56, -r * 0.72); c.closePath(); c.fill();
+      const eyes = [-r * 0.3, r * 0.26];
+      if (down) {
+        c.strokeStyle = "#0f172a"; c.lineWidth = Math.max(2, r * 0.09); c.lineCap = "round";
+        eyes.forEach((x) => {
+          const y = -r * 0.08, d = r * 0.13;
+          c.beginPath(); c.moveTo(x - d, y - d); c.lineTo(x + d, y + d);
+          c.moveTo(x + d, y - d); c.lineTo(x - d, y + d); c.stroke();
+        });
       } else {
+        eyes.forEach((x) => {
+          c.fillStyle = "#0f172a";
+          c.beginPath(); c.arc(x, -r * 0.08, r * 0.13, 0, Math.PI * 2); c.fill();
+          c.fillStyle = "#fff";
+          c.beginPath(); c.arc(x - r * 0.04, -r * 0.12, r * 0.05, 0, Math.PI * 2); c.fill();
+        });
+      }
+      if (isBoss) {
+        drawCrown(c, 0, -r * 0.7, r * 0.62);
+      } else {
+        c.fillStyle = "#dc2626";
         c.beginPath();
         c.moveTo(-r * 0.64, -r * 0.62); c.quadraticCurveTo(0, -r * 1.55, r * 0.76, -r * 0.96);
         c.lineTo(r * 0.64, -r * 0.62); c.closePath(); c.fill();
@@ -1606,6 +2124,27 @@
       }
     }
     c.restore();
+
+    // Estrelinhas de tontura sobre quem foi derrotado
+    if (down && enemyStateTimer <= 0) {
+      c.save();
+      c.font = `${Math.round(r * 0.5)}px serif`;
+      c.textAlign = "center"; c.textBaseline = "middle";
+      const sx = ex + r * (face ? 1.3 : 0.4), sy = ey - r * 1.15;
+      for (let i = 0; i < 3; i++) {
+        const a = t * 2.4 + (i / 3) * Math.PI * 2;
+        c.fillText("⭐", sx + Math.cos(a) * r * 0.8, sy + Math.sin(a) * r * 0.22);
+      }
+      c.restore();
+    }
+  }
+
+  function drawCrown(c, x, y, w) {
+    c.fillStyle = "#ffd86b"; c.strokeStyle = "#b45309"; c.lineWidth = 1;
+    c.beginPath();
+    c.moveTo(x - w * 0.9, y); c.lineTo(x - w, y - w); c.lineTo(x - w * 0.36, y - w * 0.5);
+    c.lineTo(x, y - w * 1.2); c.lineTo(x + w * 0.36, y - w * 0.5); c.lineTo(x + w, y - w);
+    c.lineTo(x + w * 0.9, y); c.closePath(); c.fill(); c.stroke();
   }
 
   let lastFrame = performance.now();
@@ -1642,14 +2181,13 @@
     }
     bgCtx.restore();
 
-    // Mario 2D Platformer Loop
-    if (marioScreen.classList.contains("active") && marioActive) {
+    // Fase de plataforma
+    if (marioScreen.classList.contains("active")) {
       updateAndDrawMario(dt, tAccum);
     }
 
     // Street Fighter Battle Arena Loop
-    if (playScreen.classList.contains("active")) {
-      if (bCanvas.width === 0 || Math.abs(bCanvas.clientWidth - aW) > 2) resizeArena();
+    if (playScreen.classList.contains("active") && att) {
 
       if (heroPoseTimer > 0) {
         heroPoseTimer = Math.max(0, heroPoseTimer - dt);
@@ -1673,22 +2211,19 @@
       bCtx.fillStyle = aur; bCtx.fillRect(0, 0, aW, aH);
 
       bCtx.beginPath();
-      bCtx.moveTo(0, aH); bCtx.lineTo(0, aH - 26);
-      bCtx.quadraticCurveTo(aW * 0.5, aH - 34, aW, aH - 24);
+      bCtx.moveTo(0, aH); bCtx.lineTo(0, floorY() - 5);
+      bCtx.quadraticCurveTo(aW * 0.5, floorY() - 12, aW, floorY() - 4);
       bCtx.lineTo(aW, aH); bCtx.closePath();
       bCtx.fillStyle = "#cde0f5"; bCtx.fill();
 
       drawDiagram(bCtx, st.diagram, tAccum, st.color);
-      drawHeroBody(bCtx, st, tAccum);
-      drawEnemy(bCtx, st, phase === "boss", tAccum);
-
-      // Super Beam
+      // Feixe do especial: desenhado antes dos lutadores, fica atrás do alvo
       for (let i = superBeams.length - 1; i >= 0; i--) {
         const bm = superBeams[i];
         bm.life += dt;
         const p = bm.life / bm.max;
         const alpha = p < 0.72 ? 1 : Math.max(0, (1 - p) / 0.28);
-        const thick = 28 + Math.sin(tAccum * 42) * 6;
+        const thick = (24 + Math.sin(tAccum * 42) * 5) * fighterScale();
         bCtx.save();
         bCtx.globalAlpha = alpha;
         const bgBeam = bCtx.createLinearGradient(0, bm.y - thick, 0, bm.y + thick);
@@ -1705,8 +2240,13 @@
           bCtx.lineTo(bm.startX + ((bm.endX - bm.startX) * seg) / 9, bm.y + (Math.random() - 0.5) * thick * 0.85);
         }
         bCtx.stroke(); bCtx.restore();
+        // Faíscas na borda do corpo, onde o feixe termina
+        if (alpha > 0.5 && Math.random() < 0.5) spawnBurst(bm.endX, bm.y, Math.random() < 0.5 ? "#fde047" : bm.color, 2);
         if (bm.life >= bm.max) superBeams.splice(i, 1);
       }
+
+      drawHero(bCtx, tAccum);
+      drawEnemy(bCtx, st, tAccum);
 
       // Hadouken / Snowball Projectiles
       for (let i = projectiles.length - 1; i >= 0; i--) {
@@ -1782,4 +2322,13 @@
   }
 
   requestAnimationFrame(tick);
+
+  // Só para os testes (game.html?teste=1): deixa o robô enxergar o estado, sem mudar nada
+  if (params.get("teste") === "1") window.NATAL_ESPIAO = { get fase() { return fase; }, get ativa() { return marioActive; }, get vidas() { return hearts; }, get att() { return att; }, get P() { return P; }, get carga() { return superCharge; }, set carga(v) { superCharge = v; }, get painel() { return painel; }, desafio: () => getCurrentChallenge(),
+    // Põe dois bonecos em pose, para olhar os nove de perto
+    pose(av, prof, h = "idle", e = "idle") {
+      selectedAvatarId = av; att.professor = prof; phase = "boss";
+      heroPose = h; heroPoseTimer = 99; enemyState = e; enemyStateTimer = e === "dead" ? 0 : 99;
+      return !!(portrait(av) && portrait(prof));
+    } };
 })();
