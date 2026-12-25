@@ -151,6 +151,13 @@
       }
     ],
     leituras: (s, et) => leiturasDec(s, et.v),
+    // Estrela-guia no decantador: remoção prevista para cada área, na vazão atual
+    guia: (s, et) => {
+      const X = (a) => 40 + ((a - 8) / 42) * 306, Y = (f) => 74 - f * 60;
+      let d = "";
+      for (let a = 8; a <= 50; a++) d += `${a > 8 ? "L" : "M"}${X(a).toFixed(1)} ${Y(remove(et.v, a, s.Q)).toFixed(1)}`;
+      return `<svg viewBox="0 0 360 96" class="eq-svg" role="img" aria-label="Curva prevista de remoção por área"><path d="M40 10V74H348" fill="none" stroke="#a5f3fc" stroke-width="2"/><path d="${d}" fill="none" stroke="#fde047" stroke-width="2.5" stroke-dasharray="7 4"/><circle cx="${X(s.A).toFixed(1)}" cy="${Y(remove(et.v, s.A, s.Q)).toFixed(1)}" r="5" fill="#67e8f9"/><text x="36" y="18" text-anchor="end" class="eq-rot eq-peq">100%</text><text x="36" y="77" text-anchor="end" class="eq-rot eq-peq">0%</text><text x="194" y="90" text-anchor="middle" class="eq-rot eq-peq">remoção prevista para áreas de 8 a 50 m², com ${num(s.Q)} m³/h</text></svg>`;
+    },
     desenho: (s, et) => desenhoDecantador({ Q: s.Q, A: s.A, v: et.v, cortina: s.cortina, precisa: et.precisa, extras: s.testou && et.extras ? et.extras(s) : 0 })
   };
 
@@ -188,8 +195,9 @@
         titulo: $("eqTitulo"), etapa: $("eqEtapa"), objetivo: $("eqObjetivo"), fala: $("eqFala"), rosto: $("eqRosto"),
         svg: $("eqSvg"), leituras: $("eqLeituras"), botoes: $("eqBotoes"), controles: $("eqControles"), msg: $("eqMsg"),
         testar: $("eqTestar"), avancar: $("eqAvancar"), pergunta: $("eqPergunta"), ajuste: $("eqAjuste"), caderno: $("eqCaderno"),
-        painel: $("eqPainel")
+        painel: $("eqPainel"), compara: $("eqCompara"), pular: $("eqPular"), guia: $("eqGuia")
       };
+      this.el.pular.addEventListener("click", () => { this.op.som("toque"); this.op.aoFim(this.ctx); });
       this.el.testar.addEventListener("click", () => this.testa());
       this.el.avancar.addEventListener("click", () => this.avanca());
     }
@@ -207,12 +215,14 @@
       this.s = Object.assign(this.et.ini(this.ctx), salvo && salvo.etapa === this.et.id ? salvo.s : null);
       this.testes = salvo && salvo.etapa === this.et.id ? salvo.testes || 0 : 0;
       this.primeiro = salvo && salvo.etapa === this.et.id ? salvo.primeiro : null;
-      this.anterior = null; this.venceu = false;
+      this.testados = []; this.pontos = [];
+      this.venceu = false; this.espectro = false; this.guia = false;
       const { et, el } = this;
       el.etapa.textContent = et.titulo;
       el.objetivo.textContent = et.objetivo;
       el.fala.textContent = et.fala(this.ctx);
       el.msg.textContent = ""; el.msg.className = "eq-msg";
+      el.compara.innerHTML = ""; el.pular.style.display = "none";
       el.pergunta.style.display = "none"; el.pergunta.innerHTML = "";
       el.avancar.style.display = "none";
       el.painel.scrollTop = 0;
@@ -264,18 +274,59 @@
       });
     }
     leiturasAgora() { return this.def.leituras(this.s, this.et, this.ctx); }
+    ultimo() { return this.testados[this.testados.length - 1] || null; }
+    igual(t) { return this.et.controles.every((c) => Math.abs(t.controles[c.id] - this.s[c.id]) < 1e-6); }
+    recado(t) { this.el.msg.textContent = t; this.el.msg.className = "eq-msg info"; }
+
+    /* Técnicas de equipamento. Devolve true ou o motivo de não ter funcionado. */
+    tecnica(qual) {
+      if (this.venceu || this.el.ajuste.style.display === "none") return "Use enquanto estiver ajustando o equipamento.";
+      if (qual === "estrela") {
+        if (this.et.semPrevisao) return "O(a) professor(a) cobriu o gráfico: aqui vale só o medidor.";
+        this.guia = true;
+      } else if (qual === "espectro") {
+        if (!this.ultimo()) return "Teste uma vez antes: o Espectro compara com o último teste.";
+        this.espectro = true;
+      } else {
+        const cur = { controles: Object.fromEntries(this.et.controles.map((c) => [c.id, this.s[c.id]])), leituras: this.def.leituras(this.s, this.et, this.ctx) };
+        const u = this.ultimo();
+        const volta = u && !this.igual(u) ? u : this.testados[this.testados.length - 2];
+        if (!volta) return "Teste ao menos dois ajustes diferentes antes de comparar.";
+        Object.assign(this.s, volta.controles);
+        const lin = (r, a, b) => `<tr><td>${r}</td><td>${a}</td><td>${b}</td></tr>`;
+        this.el.compara.innerHTML = `<table class="eq-tabela"><thead><tr><th></th><th>Restaurado</th><th>Você tinha</th></tr></thead><tbody>${
+          this.et.controles.map((c) => lin(c.rot, `${num(volta.controles[c.id])} ${c.un}`, `${num(cur.controles[c.id])} ${c.un}`)).join("")}${
+          volta.leituras.map((l, i) => lin(l.rot, `${num(l.val)} ${l.un}`, this.def.graf && !(u && this.testados.length > 1 && volta !== u) ? "teste para ver" : `${num(cur.leituras[i].val)} ${cur.leituras[i].un}`)).join("")}</tbody></table>`;
+      }
+      this.pinta();
+      return true;
+    }
+    // Espectro: ícone e cor no que mudou desde o último teste
+    marca(id, val) {
+      const u = this.espectro && this.ultimo();
+      if (!u) return "";
+      const l = u.leituras.find((x) => x.id === id), antes = l ? l.val : u.controles[id];
+      if (antes == null || Math.abs(antes - val) < 1e-6) return "";
+      return val > antes ? ' <em class="subiu">▲ subiu</em>' : ' <em class="desceu">▼ desceu</em>';
+    }
     pinta() {
       const { el, et, s, def } = this;
       this.sliders.forEach(({ c, inp, out, botoes }) => {
         inp.value = s[c.id];
-        out.textContent = `${num(s[c.id])} ${c.un}`;
+        out.innerHTML = `${num(s[c.id])} ${c.un}${this.marca(c.id, s[c.id])}`;
         inp.disabled = this.venceu; botoes.forEach((b) => { b.disabled = this.venceu; });
       });
       el.svg.innerHTML = def.desenho(s, et, this);
+      // Nas estações o medidor só responde depois do teste; no decantador as trajetórias são ao vivo
+      const u = this.ultimo(), aoVivo = !def.graf, velho = !aoVivo && u && !this.igual(u);
       el.leituras.innerHTML = this.leiturasAgora().map((l) => {
-        const marca = this.marcas ? this.marcas(l) : "";
-        return `<div class="eq-leitura${marca ? " mudou" : ""}"><span>${l.rot}</span><strong>${l.oculto ? "?" : num(l.val) + (l.un === "%" ? "%" : " " + l.un)}${marca}</strong></div>`;
+        const lido = aoVivo ? l : u && u.leituras.find((x) => x.id === l.id);
+        const marca = l.oculto || (!aoVivo && !this.espectro) ? "" : this.marca(l.id, l.val);
+        const texto = l.oculto ? "?" : !lido ? "teste para ler" : num(lido.val) + (lido.un === "%" ? "%" : " " + lido.un);
+        return `<div class="eq-leitura${marca ? " mudou" : ""}${velho ? " velho" : ""}"><span>${l.rot}${velho ? " (último teste)" : ""}</span><strong>${texto}${marca}</strong></div>`;
       }).join("");
+      el.guia.innerHTML = this.guia && def.guia ? def.guia(s, et) : "";
+      el.guia.style.display = el.guia.innerHTML ? "" : "none";
       el.botoes.innerHTML = "";
       (et.botoes && !this.venceu ? et.botoes(s) : []).forEach((b) => {
         const x = document.createElement("button");
@@ -295,9 +346,10 @@
       if (!this.primeiro) this.primeiro = { ...s };
       const r = et.avalia(s, this.ctx);
       if (et.aoTestar) et.aoTestar(s);
-      const leit = this.leiturasAgora();
-      this.antepenultimo = this.anterior;
-      this.anterior = { controles, leituras: leit };
+      this.testados.push({ controles, leituras: this.leiturasAgora(), ok: r.ok });
+      if (this.def.graf) this.pontos.push({ x: s[this.def.graf.eixo], y: this.def.graf.y(s, et.par), ok: r.ok });
+      if (!r.ok && this.op.podePular && this.testes >= this.op.podePular) el.pular.style.display = "";
+      if (r.ok) el.pular.style.display = "none";
       el.msg.textContent = r.msg;
       el.msg.className = "eq-msg " + (r.ok ? "ok" : "err");
       this.op.som(r.ok ? "certo" : "erro");
@@ -324,6 +376,7 @@
       this.segue();
     }
     segue() {
+      this.el.avancar.style.display = "none";
       this.op.aoEtapa(this.et.id, this.testes);
       this.fila.shift();
       if (this.fila.length) this.comeca(null); else this.op.aoFim(this.ctx);

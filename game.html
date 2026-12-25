@@ -64,7 +64,7 @@
         <img id="hubAvatarImg" class="hub-avatar" src="assets/avatars/prof_9.jpg" alt="Seu personagem" />
         <div class="hub-info">
           <div class="hub-row">
-            <span class="hub-lvl" id="hubLvlText">Nv. 1</span>
+            <span class="hub-lvl"><span id="hubLvlText">Nv. 1</span> <span id="hubEspecial" class="hub-esp"></span></span>
             <span class="hub-stats">⭐ <span id="hubScore">0</span> · 🏆 <span id="hubCleared">0/8</span></span>
           </div>
           <div class="xp-track">
@@ -79,7 +79,9 @@
 
       <div class="hub-grid" id="hubGrid"></div>
 
+      <p id="hubAviso" class="hub-aviso" role="status"></p>
       <div class="hub-footer-actions">
+        <button id="hubReiniciar" class="btn btn-ghost" type="button">🗑️ Reiniciar progresso</button>
         <a href="index.html" class="btn btn-ghost">🎄 Voltar ao Cartão</a>
       </div>
     </div>
@@ -109,6 +111,8 @@
         <div id="marioEncounterFlash" class="encounter-flash" aria-hidden="true">⚠️ BATALHA!</div>
       </div>
 
+      <div id="fasePoderes" class="poderes"></div>
+
       <div class="touch-controls">
         <div class="dpad-left" id="dpad">
           <button id="padLeft" class="pad-btn" type="button" aria-label="Mover para esquerda">◀️</button>
@@ -137,9 +141,13 @@
           <div id="eqLeituras" class="eq-leituras"></div>
           <div id="eqControles"></div>
           <div id="eqBotoes" class="eq-botoes"></div>
+          <div id="eqPoderes" class="poderes"></div>
+          <div id="eqGuia"></div>
+          <div id="eqCompara"></div>
           <p id="eqMsg" class="eq-msg" role="status"></p>
           <button id="eqTestar" class="btn btn-gold" type="button">🧪 Testar projeto</button>
           <button id="eqAvancar" class="btn btn-primary" type="button">Próximo desafio</button>
+          <button id="eqPular" class="btn btn-ghost" type="button" style="display: none;">Seguir mesmo assim</button>
         </div>
         <details class="eq-caderno"><summary>📓 Caderno de campo</summary><p id="eqCaderno"></p></details>
       </div>
@@ -226,6 +234,12 @@
         </div>
         <h2 id="enemyName" class="enemy-name">Aprendiz Nucleófilo</h2>
 
+        <!-- Fala do(a) professor(a): aviso com um turno de antecedência -->
+        <div id="chefeAviso" class="eq-fala" style="display: none;"></div>
+
+        <!-- Ação do(a) professor(a) entre os dois golpes -->
+        <div id="acaoChefe" class="eq-pergunta" style="display: none;"></div>
+
         <!-- Pokémon-style 2x2 Command Menu -->
         <div id="pokeMenu" class="poke-menu">
           <button id="cmdAttack" class="poke-btn atk" type="button">
@@ -273,6 +287,9 @@
               <button id="seqCheckBtn" class="btn btn-gold" type="button" disabled>⚡ Atacar!</button>
             </div>
           </div>
+
+          <div id="batPoderes" class="poderes"></div>
+          <p id="batRecado" class="mini-pista" role="status"></p>
 
           <!-- Dica disponível em todas as rodadas, inclusive no segundo golpe do chefe -->
           <button id="hintBtn" class="hint-btn" type="button">🧪 Usar dica (3)</button>
@@ -344,7 +361,7 @@
       <p class="modal-sub" id="wcSub">Você derrotou todos os desafios desta disciplina!</p>
       <div class="stats-row" style="margin-bottom: 14px;">
         <div class="stat-chip">
-          <div id="wcXp" class="stat-val">+120</div>
+          <div id="wcXp" class="stat-val">+0</div>
           <div class="stat-lbl">XP Ganho</div>
         </div>
         <div class="stat-chip">
@@ -356,6 +373,7 @@
           <div class="stat-lbl">Temas</div>
         </div>
       </div>
+      <div id="wcAliado"></div>
       <div class="victory-actions">
         <button id="wcHubBtn" class="btn btn-primary" type="button">🗺️ Escolher Outro Tema</button>
         <button id="wcShareBtn" class="btn btn-gold" type="button">📋 Copiar resultado pro WhatsApp</button>
@@ -371,9 +389,42 @@
       <h2 class="modal-title gold-serif" id="bfTitulo"></h2>
       <p class="modal-sub" id="bfSub"></p>
       <div id="bfModos" class="bf-modos"></div>
+      <div id="bfPoderes" class="bf-poderes"></div>
       <div class="victory-actions">
         <button id="bfComecar" class="btn btn-primary" type="button">▶️ Começar</button>
+        <button id="bfRecomecar" class="btn btn-ghost" type="button">🔄 Recomeçar esta tentativa</button>
         <button id="bfFechar" class="btn btn-ghost" type="button">Escolher outro tema</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== NÍVEL 2: ESPECIALIZAÇÃO ==================== -->
+  <div id="espModal" class="modal" role="dialog" aria-modal="true" aria-hidden="true">
+    <div class="modal-card">
+      <h2 class="modal-title gold-serif">Nível 2!</h2>
+      <p class="modal-sub">Escolha uma especialização. Ela vale para as próximas missões.</p>
+      <div id="espOpcoes" class="bf-modos"></div>
+    </div>
+  </div>
+
+  <!-- ==================== TROCA DE ALIADO ==================== -->
+  <div id="aliadoModal" class="modal" role="dialog" aria-modal="true" aria-hidden="true">
+    <div class="modal-card">
+      <h2 class="modal-title gold-serif">Mistura perfeita</h2>
+      <p class="modal-sub">Quem entra no lugar? Os dados e as moléculas que você coletou ficam.</p>
+      <div id="aliadoOpcoes" class="bf-modos"></div>
+      <button id="aliadoFechar" class="btn btn-ghost" type="button">Manter como está</button>
+    </div>
+  </div>
+
+  <!-- ==================== REINICIAR ==================== -->
+  <div id="reiniciaModal" class="modal" role="dialog" aria-modal="true" aria-hidden="true">
+    <div class="modal-card">
+      <h2 class="modal-title gold-serif">Reiniciar tudo?</h2>
+      <p class="modal-sub">Isto apaga deste aparelho as estrelas, os recordes, os aliados e o nível, nas duas trilhas. Não dá para desfazer.</p>
+      <div class="victory-actions">
+        <button id="reiniciaNao" class="btn btn-primary" type="button">Manter meu progresso</button>
+        <button id="reiniciaSim" class="btn btn-crimson" type="button">Apagar e recomeçar</button>
       </div>
     </div>
   </div>
@@ -397,6 +448,9 @@
   <script src="js/fases.js"></script>
   <script src="js/plataforma-desenho.js"></script>
   <script src="js/equipamentos.js"></script>
+  <script src="js/estacoes.js"></script>
+  <script src="js/professores.js"></script>
+  <script src="js/progresso.js"></script>
   <script src="js/game.js"></script>
 </body>
 </html>

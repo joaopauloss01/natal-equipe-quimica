@@ -6,30 +6,34 @@
 
   const params = new URLSearchParams(window.location.search);
   const urlAvatar = parseInt(params.get("avatar"), 10);
-  let selectedAvatarId = AVATAR_ORDER.includes(urlAvatar) ? urlAvatar : 9;
 
   /* -------------------------------------------------------------
-   * 1. Global Game State (persists across selected topics!)
+   * 1. Estado
+   *    P   = progresso permanente (progresso.js): estrelas, recordes, XP, aliados
+   *    att = tentativa atual do mundo aberto; é salva a cada objetivo
    * ------------------------------------------------------------- */
+  const { bits, deBits } = window.NATAL_PROGRESSO;
+  const SAVE = window.NATAL_PROGRESSO.abre();
+  let P = SAVE.dados;
+  const PROF = window.NATAL_PROFESSORES;
+  const TEC = PROF.TECNICAS;
+  const EQ = window.NATAL_EQUIPAMENTOS;
+  let selectedAvatarId = AVATAR_ORDER.includes(urlAvatar) ? urlAvatar : AVATAR_ORDER.includes(P.avatar) ? P.avatar : 9;
+  const mundo = (i) => P.trilhas[P.trilha].mundos[i];
+  const estrelas = () => P.trilhas[P.trilha].mundos.filter((m) => m.estrela).length;
+  let att = null;
   const MAX_HEARTS = 5;
   let stageIdx = 0;
   let phase = "soldier1"; // "soldier1" | "soldier2" | "boss"
   let bossRound = 0;      // 0 (2/2 HP) | 1 (1/2 HP)
   let hearts = MAX_HEARTS;
   let score = 0;
-  let xp = 0;
   let combo = 0;
   let superCharge = 50;
   let superArmed = false;
   let hintPotions = 3;
-  let totalAnswered = 0;
-  let firstTryCorrect = 0;
   let currentAttemptMissed = false;
   let locked = false;
-
-  const completedWorlds = new Set();
-  // progress per topic: 0 = before soldier1, 1 = soldier1 defeated, 2 = soldier2 defeated, 3 = boss defeated
-  const worldProgress = new Array(STAGES.length).fill(0);
 
   // Sequence puzzle state
   let seqPoolData = [];
@@ -50,6 +54,7 @@
   // Trava só do contra-ataque: `locked` também controla o botão de avanço.
   let counterLock = false;
   let hintShown = false;
+  let hintHelped = false;
 
   // Temporizadores da batalha: tudo que for agendado aqui morre ao trocar de rodada.
   const battleTimers = new Set();
@@ -166,9 +171,25 @@
   const wcDone = document.getElementById("wcDone");
   const wcHubBtn = document.getElementById("wcHubBtn");
   const wcShareBtn = document.getElementById("wcShareBtn");
+  const wcAliado = document.getElementById("wcAliado");
   const wcCopyToast = document.getElementById("wcCopyToast");
   const wcReplayBtn = document.getElementById("wcReplayBtn");
 
+  const hubAviso = document.getElementById("hubAviso");
+  const hubEspecial = document.getElementById("hubEspecial");
+  const hubReiniciar = document.getElementById("hubReiniciar");
+  const reiniciaModal = document.getElementById("reiniciaModal");
+  const espModal = document.getElementById("espModal");
+  const espOpcoes = document.getElementById("espOpcoes");
+  const aliadoModal = document.getElementById("aliadoModal");
+  const aliadoOpcoes = document.getElementById("aliadoOpcoes");
+  const fasePoderes = document.getElementById("fasePoderes");
+  const eqPoderes = document.getElementById("eqPoderes");
+  const batPoderes = document.getElementById("batPoderes");
+  const acaoChefe = document.getElementById("acaoChefe");
+  const chefeAviso = document.getElementById("chefeAviso");
+  const bfPoderes = document.getElementById("bfPoderes");
+  const bfRecomecar = document.getElementById("bfRecomecar");
   const briefModal = document.getElementById("briefModal");
   const bfTitulo = document.getElementById("bfTitulo");
   const bfSub = document.getElementById("bfSub");
@@ -300,8 +321,29 @@
     c.restore();
   }
 
-  function getLevel() { return 1 + Math.floor(xp / 180); }
-  function getXpPct() { return Math.round(((xp % 180) / 180) * 100); }
+  function getLevel() { return 1 + Math.floor(P.xp / 180); }
+  function getXpPct() { return Math.round(((P.xp % 180) / 180) * 100); }
+  // Cada recompensa sai uma única vez: repetir a fase não rende XP infinito
+  function ganhaXp(chave, n) {
+    const k = `${P.trilha}:${stageIdx}:${chave}`;
+    if (P.recompensas[k]) return 0;
+    P.recompensas[k] = 1;
+    P.xp += n;
+    if (att) att.xp += n;
+    return n;
+  }
+  // Acerto inicial, acerto com ajuda e domínio ficam em campos separados
+  function anotaResposta(chave, campo) {
+    const k = `${P.trilha}:${stageIdx}:${chave}`;
+    const r = P.respostas[k] || (P.respostas[k] = { inicial: false, ajuda: false, dominio: false });
+    if (campo === "inicial" && (r.ajuda || r.inicial)) return; // só a primeira vez conta como inicial
+    r[campo] = true;
+  }
+  function contaRespostas() {
+    const l = Object.entries(P.respostas).filter(([k]) => k.startsWith(P.trilha + ":") && /:(soldier\d|boss\d)$/.test(k)).map(([, r]) => r);
+    return { total: l.length, inicial: l.filter((r) => r.inicial).length, ajuda: l.filter((r) => r.ajuda).length, dominio: l.filter((r) => r.dominio).length };
+  }
+  const chaveEncontro = () => (phase === "boss" ? "boss" + bossRound : phase);
 
   function shuffle(arr) {
     const a = arr.slice();
@@ -376,6 +418,7 @@
       btn.innerHTML = `<img src="${avatarSrc(id)}" alt="Personagem cartoon de Natal" /><span class="check-dot">✓</span>`;
       btn.addEventListener("click", () => {
         selectedAvatarId = id;
+        P.avatar = id; SAVE.salva();
         SFX.tap();
         avatarPicker.querySelectorAll(".avatar-choice").forEach((el) => el.classList.remove("selected"));
         btn.classList.add("selected");
@@ -388,19 +431,19 @@
   function renderHub() {
     hubAvatarImg.src = avatarSrc(selectedAvatarId);
     hubLvlText.textContent = `Nv. ${getLevel()}`;
-    hubScore.textContent = score;
-    hubCleared.textContent = `${completedWorlds.size}/${STAGES.length}`;
+    hubScore.textContent = P.trilhas[P.trilha].mundos.reduce((a, m) => a + m.recorde.pontos, 0);
+    hubCleared.textContent = `${estrelas()}/${STAGES.length}`;
     hubXpFill.style.width = `${getXpPct()}%`;
 
     hubGrid.innerHTML = "";
     STAGES.forEach((st, idx) => {
-      const done = completedWorlds.has(idx);
-      const prog = worldProgress[idx];
+      const done = mundo(idx).estrela;
+      const t = mundo(idx).tentativa;
       const card = document.createElement("button");
       card.type = "button";
       card.className = "topic-card" + (done ? " done" : "");
       card.style.setProperty("--tc-color", st.color);
-      const statusText = done ? "✅ Concluído" : (prog > 0 ? `Em ${prog}/3` : "▶️ Jogar");
+      const statusText = t ? `⏸️ Parou em ${t.prog}/3` : done ? "⭐ Conquistada" : "▶️ Jogar";
       card.innerHTML = `
         <div class="tc-top">
           <span class="tc-icon">${st.icon}</span>
@@ -416,7 +459,31 @@
       });
       hubGrid.appendChild(card);
     });
+    hubAviso.textContent = SAVE.aviso;
+    hubEspecial.style.display = P.especializacao ? "" : "none";
+    if (P.especializacao) { const e = PROF.ESPECIALIZACOES[P.especializacao]; hubEspecial.textContent = `${e.icone} ${e.nome}`; }
+    if (!P.especializacao && getLevel() >= 2) openEspecializacao();
   }
+
+  /* Nível 2: uma especialização, com custo e efeito à vista antes da escolha */
+  function openEspecializacao() {
+    espOpcoes.innerHTML = "";
+    Object.entries(PROF.ESPECIALIZACOES).forEach(([id, e]) => {
+      const b = document.createElement("button");
+      b.type = "button"; b.className = "bf-op";
+      b.innerHTML = `<strong>${e.icone} ${e.nome}</strong><small>Efeito: ${e.efeito}</small><small class="custo">Custo: ${e.custo}</small>`;
+      b.addEventListener("click", () => { P.especializacao = id; SAVE.salva(); SFX.superCharge(); openModal(espModal, false); renderHub(); });
+      espOpcoes.appendChild(b);
+    });
+    openModal(espModal);
+  }
+  hubReiniciar.addEventListener("click", () => { SFX.tap(); openModal(reiniciaModal); });
+  document.getElementById("reiniciaNao").addEventListener("click", () => { SFX.tap(); openModal(reiniciaModal, false); });
+  document.getElementById("reiniciaSim").addEventListener("click", () => {
+    const { trilha } = P;
+    P = SAVE.reinicia(); P.trilha = trilha; P.avatar = selectedAvatarId; SAVE.salva();
+    att = null; openModal(reiniciaModal, false); renderHub();
+  });
 
   goHubBtn.addEventListener("click", () => {
     SFX.tap();
@@ -437,6 +504,7 @@
   let marioActive = false;
   let fase = null;         // estado do motor: continua o mesmo entre as batalhas
   let faseAcum = 0;
+  let estacaoVista = false; // o botão "Operar" só aparece perto da estação
   let faseRecargas = 0;    // recargas seguidas no mesmo trecho
   let cam = { x: 0, y: 0 };
   let fParts = [];
@@ -455,13 +523,37 @@
   if (window.ResizeObserver) new ResizeObserver(resizeMario).observe(marioWrap);
   window.addEventListener("resize", resizeMario);
 
-  function buildFase() {
-    const prog = Math.min(worldProgress[stageIdx], 3);
-    fase = PLAT.novaFase(window.NATAL_FASES.montaFase(stageIdx, null));
+  // O trecho final do percurso muda conforme a técnica de quem orienta o mundo
+  const tecnicaDoChefe = () => TEC[PROF.PROFESSORES[att.professor].tecnica];
+  const LISTAS = ["mols", "blocos", "dados", "cristais", "portas", "derretido", "modulos", "bandeiras", "mortos"];
+  function buildFase(salva) {
+    const tec = PROF.PROFESSORES[att.professor].tecnica;
+    fase = PLAT.novaFase(window.NATAL_FASES.montaFase(stageIdx, TEC[tec].acao === "fase" ? tec : null));
     fParts = []; fTexts = []; faseAcum = 0; faseRecargas = 0;
-    GUARDS.forEach((k, i) => { if (i < prog) liberaGuarda(k); });
+    fase.ima = P.especializacao === "exploracao";
+    if (salva) {
+      LISTAS.forEach((l) => { fase[l] = deBits(salva[l], fase[l].length); });
+      Object.assign(fase, { medidor: !!salva.medidor, molsPegas: salva.molsPegas || 0, molsTrecho: salva.molsTrecho || 0, t: salva.t || 0, tObst: salva.t || 0 });
+    }
+    GUARDS.forEach((k, i) => { if (i < att.prog) liberaGuarda(k); });
+    if (salva && salva.volta) { fase.volta = salva.volta; PLAT.renasce(fase); }
     snapCam();
   }
+  const guardaFase = () => {
+    const o = { medidor: fase.medidor, molsPegas: fase.molsPegas, molsTrecho: fase.molsTrecho, t: +fase.t.toFixed(1), volta: fase.volta };
+    LISTAS.forEach((l) => { o[l] = bits(fase[l]); });
+    return o;
+  };
+  // Salva a tentativa: chamado a cada objetivo (bandeira, batalha, equipamento, estação)
+  function salvaTentativa() {
+    if (!att || !fase) return;
+    Object.assign(att, { hearts, dicas: hintPotions, carga: superCharge, pontos: score, combo, missao: missaoCtx, fase: guardaFase() });
+    if (phase === "boss") att.bossRound = bossRound;
+    mundo(stageIdx).tentativa = att;
+    SAVE.salva();
+  }
+  window.addEventListener("pagehide", () => { if (att && !titleScreen.classList.contains("active")) salvaTentativa(); });
+  document.addEventListener("visibilitychange", () => { if (document.hidden && att) salvaTentativa(); });
 
   // Depois da batalha: o guardião sai do caminho e o jogador segue dali
   function liberaGuarda(key) {
@@ -494,8 +586,8 @@
     marioSuper.textContent = `${superCharge}%`;
     marioHearts.textContent = "❤️".repeat(hearts) + "🖤".repeat(Math.max(0, MAX_HEARTS - hearts));
     marioDados.textContent = `${fase.dados.filter(Boolean).length}/${fase.dados.length}`;
-    const prog = Math.min(worldProgress[stageIdx], 3);
-    marioCheckpointText.textContent = prog >= 2 ? "Falta o chefe" : `Soldados: ${prog}/2`;
+    marioCheckpointText.textContent = att.prog >= 2 ? "Falta o chefe" : `Soldados: ${att.prog}/2`;
+    renderPoderes("fase");
   }
 
   let avisoTimer = 0;
@@ -511,13 +603,16 @@
   let modoMissao = false; // true = os encontros acontecem no decantador
   let briefIdx = 0;
   let briefMissao = true;
+  let briefAliado = null;
   function openModal(m, on = true) {
     m.classList.toggle("open", on);
     m.setAttribute("aria-hidden", on ? "false" : "true");
   }
   function openBrief(idx) {
     briefIdx = idx;
-    briefMissao = temMissao(idx);
+    const t = mundo(idx).tentativa;
+    briefMissao = t ? t.modo === "missao" : temMissao(idx);
+    briefAliado = t ? t.aliado : P.aliado;
     renderBrief();
     openModal(briefModal);
   }
@@ -538,29 +633,71 @@
         bfModos.appendChild(b);
       });
     }
+    const t = mundo(briefIdx).tentativa, r = mundo(briefIdx).recorde;
+    const conv = t ? { id: t.professor, examinador: t.professor === selectedAvatarId } : PROF.convidado(briefIdx, selectedAvatarId);
+    const eu = TEC[PROF.PROFESSORES[selectedAvatarId].tecnica], dele = TEC[PROF.PROFESSORES[conv.id].tecnica];
+    const linha = (img, topo, tec, custo) => `<div class="bf-linha"><img src="${avatarSrc(img)}" alt=""><div><strong>${topo}: ${tec.icone} ${tec.nome}</strong><small>${tec.efeito}</small><small class="custo">Custo: ${custo}</small></div></div>`;
+    bfPoderes.innerHTML = linha(selectedAvatarId, "Seu poder", eu, "1 uso por missão")
+      + (briefAliado ? linha(briefAliado, "Aliado(a)", TEC[PROF.PROFESSORES[briefAliado].tecnica], `1 uso por missão e ${PROF.CUSTO_ALIADO}% da carga ⚡`) : "")
+      + `<div class="bf-linha chefe"><img src="${avatarSrc(conv.id)}" alt=""><div><strong>${conv.examinador ? "Você mesmo(a), em versão examinadora" : "Professor(a) convidado(a)"}: ${dele.icone} ${dele.nome}</strong><small>Vença para ter essa técnica como aliada.</small></div></div>`
+      + (r.pontos ? `<p class="bf-recorde">Recorde: ${r.pontos} pts · 📈 ${r.dados}/3 dados${r.tempo ? ` · ⏱️ ${r.tempo} s de percurso` : ""}</p>` : "");
+    if (P.aliados.length > 1) {
+      const d = document.createElement("div");
+      d.className = "bf-aliados";
+      d.innerHTML = getLevel() >= 3 ? "<small>Trocar aliado(a):</small>" : "<small>Troca de aliado(a) liberada no nível 3.</small>";
+      if (getLevel() >= 3) P.aliados.forEach((id) => {
+        const b = document.createElement("button");
+        b.type = "button"; b.className = "bf-rosto" + (id === briefAliado ? " on" : "");
+        const k = TEC[PROF.PROFESSORES[id].tecnica];
+        b.setAttribute("aria-label", k.nome);
+        b.innerHTML = `<img src="${avatarSrc(id)}" alt=""><span>${k.icone}</span>`;
+        b.addEventListener("click", () => { SFX.tap(); briefAliado = id; P.aliado = id; if (t) t.aliado = id; SAVE.salva(); renderBrief(); });
+        d.appendChild(b);
+      });
+      bfPoderes.insertBefore(d, bfPoderes.querySelector(".chefe"));
+    }
+    const continua = !!t && (t.modo === "missao") === briefMissao;
+    bfComecar.textContent = continua ? "▶️ Continuar de onde parei" : "▶️ Começar";
+    bfRecomecar.style.display = continua ? "" : "none";
   }
   bfFechar.addEventListener("click", () => { SFX.tap(); openModal(briefModal, false); });
   bfComecar.addEventListener("click", () => {
     SFX.tap();
     openModal(briefModal, false);
-    const outra = modoMissao !== briefMissao && temMissao(briefIdx);
-    modoMissao = briefMissao;
-    enterWorld(briefIdx, outra);
+    enterWorld(briefIdx, briefMissao);
   });
+  bfRecomecar.addEventListener("click", () => { SFX.tap(); openModal(briefModal, false); enterWorld(briefIdx, briefMissao, true); });
 
-  function enterWorld(idx, resetAll = false) {
+  function novaTentativa(idx, missao) {
+    const an = P.especializacao === "analise", ex = P.especializacao === "exploracao";
+    return {
+      modo: missao ? "missao" : "perguntas", prog: 0, professor: PROF.convidado(idx, selectedAvatarId).id, aliado: P.aliado,
+      hearts: MAX_HEARTS, dicas: an ? 4 : ex ? 2 : 3, carga: 50, pontos: 0, combo: 0, xp: 0, bossRound: 0,
+      euUsei: false, aliadoUsou: false, protegido: false, folga: ex, dicaLivre: an, molsGastas: 0,
+      acaoFeita: false, estacao: null, missao: null, fase: null
+    };
+  }
+  // Recomeçar troca só a tentativa: a estrela e o recorde ficam
+  function enterWorld(idx, missao = temMissao(idx), zera = false) {
     stageIdx = idx;
-    missaoCtx = novaMissaoCtx();
-    if (resetAll || worldProgress[idx] >= 3) {
-      worldProgress[idx] = 0;
-      completedWorlds.delete(idx);
-    }
-    hearts = MAX_HEARTS;
-    hintPotions = 3;
-    buildFase();
+    phase = "soldier1"; bossRound = 0;
+    const t = mundo(idx).tentativa;
+    const segue = !zera && t && (t.modo === "missao") === missao && PROF.PROFESSORES[t.professor];
+    att = segue ? { ...novaTentativa(idx, missao), ...t } : novaTentativa(idx, missao);
+    modoMissao = missao;
+    missaoCtx = { ...novaMissaoCtx(), ...(att.missao || {}) };
+    hearts = Math.max(1, Math.min(MAX_HEARTS, att.hearts)); hintPotions = att.dicas; superCharge = att.carga; score = att.pontos; combo = att.combo;
+    buildFase(segue ? att.fase : null);
+    salvaTentativa();
     openFase();
+    if (!segue && att.folga) avisa("Exploração: o primeiro dano desta missão não conta.");
   }
   function openFase() {
+    if (att.prog >= 2 && !att.avisouChefe) {
+      att.avisouChefe = true;
+      const k = tecnicaDoChefe();
+      if (k.acao === "fase") avisa(`📣 ${k.icone} Professor(a): no próximo trecho ${k.aviso}`, 5200);
+    }
     marioActive = true;
     marioEncounterFlash.classList.remove("show");
     skipToBattleBtn.classList.remove("destaque");
@@ -578,7 +715,7 @@
       marioEncounterFlash.classList.remove("show");
       if (!marioScreen.classList.contains("active")) return; // saiu para o mapa no meio do aviso
       phase = enemyKey;
-      bossRound = 0;
+      bossRound = enemyKey === "boss" ? att.bossRound || 0 : 0;
       if (modoMissao) { openMissao(); return; }
       showScreen(playScreen);
       loadEncounter();
@@ -587,13 +724,15 @@
 
   marioHubBtn.addEventListener("click", () => {
     marioActive = false;
+    salvaTentativa();
     SFX.tap();
     renderHub();
     showScreen(hubScreen);
   });
 
   skipToBattleBtn.addEventListener("click", () => {
-    launchBattleFromMario(GUARDS[Math.min(worldProgress[stageIdx], 2)]);
+    att.atalho = true; // o tempo de percurso só vira recorde sem atalho
+    launchBattleFromMario(GUARDS[Math.min(att.prog, 2)]);
   });
 
   /* Direcional em uma peça só: dá para escorregar o dedo de um lado para o outro. */
@@ -648,7 +787,16 @@
   }
   function gainCharge(n) { superCharge = Math.min(100, superCharge + n); }
 
+  // Ligação tripla e a folga da Exploração seguram um dano, sem dar acerto
+  function seguraDano() {
+    if (att.protegido) { att.protegido = false; return "💞 Ligação tripla segurou"; }
+    if (att.folga) { att.folga = false; return "🧭 Primeiro dano perdoado"; }
+    return "";
+  }
   function perdeCoracaoNaFase() {
+    const seguro = seguraDano();
+    if (seguro) { SFX.flag(); fText(fase.j.x, fase.j.y - 28, seguro, "#fbcfe8"); return; }
+    fText(fase.j.x, fase.j.y - 14, "-1 ❤️", "#fca5a5");
     hearts--;
     SFX.miss();
     if (navigator.vibrate) navigator.vibrate(40);
@@ -669,11 +817,11 @@
       case "pulo": SFX.jump(); fBurst(j.x, j.y + 34, "#ffffff", 4, 34); break;
       case "mola": SFX.spring(); fBurst(e.x, e.y, "#fca5a5", 8); break;
       case "mol":
-        score += 5; gainCharge(4); SFX.coin();
+        score += 5; gainCharge(P.especializacao === "analise" ? 2 : 4); SFX.coin();
         fBurst(e.x, e.y, "#67e8f9", 6, 50);
         break;
       case "dado":
-        score += 60; gainCharge(10); SFX.superCharge();
+        score += 60; gainCharge(10); SFX.superCharge(); ganhaXp("dado" + e.i, 10);
         fBurst(e.x, e.y, "#fde047", 20, 110); fText(e.x, e.y - 16, "Dado de laboratório!");
         break;
       case "bloco":
@@ -682,7 +830,7 @@
         else { gainCharge(20); fText(e.x, e.y - 8, "+20% ⚡"); }
         break;
       case "pisao": SFX.stomp(); score += 10; fBurst(e.x, e.y, STAGES[stageIdx].color, 14, 90); fText(e.x, e.y - 12, "+10"); break;
-      case "bandeira": SFX.flag(); fText(e.x, e.y - 54, "Ponto salvo"); faseRecargas = 0; break;
+      case "bandeira": SFX.flag(); fText(e.x, e.y - 54, "Ponto salvo"); faseRecargas = 0; salvaTentativa(); break;
       case "cristal": SFX.coin(); gainCharge(5); fBurst(e.x, e.y, "#ddd6fe", 14, 90); fText(e.x, e.y - 10, "+5% ⚡"); break;
       case "medidor": SFX.flag(); fBurst(e.x, e.y, "#67e8f9", 16, 90); avisa("Medidor de vazão instalado: agora dá para ler a taxa superficial."); break;
       case "modulo": SFX.coin(); fBurst(e.x, e.y, "#22d3ee", 12, 80); fText(e.x, e.y - 8, `+8 m² (${e.n * 8} m²)`); break;
@@ -690,14 +838,14 @@
       case "portaFechada": if (!faseAviso.classList.contains("show")) avisa(`Faltam ${e.falta} moléculas deste trecho para abrir a passagem.`); break;
       case "derreteu": SFX.superCharge(); fBurst(e.x, e.y, "#bae6fd", 26, 120); break;
       case "puloExtra": SFX.spring(); fBurst(e.x, e.y, "#fde047", 14, 90); break;
-      case "dano": fText(e.x, e.y - 12, "-1 ❤️", "#fca5a5"); fBurst(e.x, e.y + 14, "#f87171", 12, 90); perdeCoracaoNaFase(); break;
-      case "queda": fText(j.x, j.y - 16, "-1 ❤️", "#fca5a5"); perdeCoracaoNaFase(); snapCam(); break;
+      case "dano": fBurst(e.x, e.y + 14, "#f87171", 12, 90); perdeCoracaoNaFase(); break;
+      case "queda": perdeCoracaoNaFase(); snapCam(); break;
       case "guarda": launchBattleFromMario(e.key); break;
     }
   }
 
   function updateAndDrawMario(dt, t) {
-    if (marioCanvas.width === 0 || !fase) { resizeMario(); return; }
+    if (marioCanvas.width === 0 || !fase || !att) { resizeMario(); return; }
     if (marioActive) {
       faseAcum = Math.min(0.1, faseAcum + dt);
       const ent = { esq: input.left, dir: input.right, pulo: input.jump };
@@ -711,7 +859,8 @@
           mudou = true;
         }
       }
-      if (mudou) renderFaseHud();
+      const perto = !modoMissao && fase.estacaoPerto;
+      if (mudou || perto !== estacaoVista) { estacaoVista = perto; renderFaseHud(); }
     }
     const v = viewSize(), alvo = camAlvo(v);
     const e = 1 - Math.exp(-dt * 7);
@@ -727,8 +876,9 @@
     mCtx.save();
     mCtx.scale(mDpr * v.k, mDpr * v.k);
     window.NATAL_DESENHO.desenha(mCtx, fase, cam, v.w, v.h, window.NATAL_FASES.TEMAS[stageIdx], STAGES[stageIdx], {
-      retrato: portrait(selectedAvatarId), retratoChefe: portrait(STAGES[stageIdx].bossAvatarId), pintaRetrato: drawPortrait,
-      particulas: fParts, textos: fTexts, parado: !marioActive, missao: modoMissao
+      retrato: portrait(selectedAvatarId), retratoChefe: portrait(att.professor), pintaRetrato: drawPortrait,
+      particulas: fParts, textos: fTexts, parado: !marioActive,
+      temEstacao: !modoMissao, estacaoFeita: !!att.estacao, escudo: att.protegido
     }, t);
     mCtx.restore();
   }
@@ -737,41 +887,178 @@
    * 7. Pokémon RPG Menu + Street Fighter Battle Logic
    * ------------------------------------------------------------- */
   /* Missão de Operações I: o que foi feito no percurso chega ao equipamento. */
-  const painel = new window.NATAL_EQUIPAMENTOS.Painel();
-  const novaMissaoCtx = () => ({ hist: {}, modulos: 0, medidor: false, salvo: null });
+  const painel = new EQ.Painel();
+  const novaMissaoCtx = () => ({ hist: {}, modulos: 0, medidor: false, salvo: null, feitas: [] });
   let missaoCtx = novaMissaoCtx();
   const MISSAO_ETAPAS = { soldier1: [0], soldier2: [1], boss: [2, 3] };
   const somEquip = (s) => { if (s === "certo") SFX.coin(); else if (s === "erro") SFX.bump(); else SFX.tap(); };
 
   function openMissao() {
-    const def = window.NATAL_EQUIPAMENTOS.MISSAO_DECANTADOR;
+    const def = EQ.MISSAO_DECANTADOR;
+    let etapas = MISSAO_ETAPAS[phase].filter((i) => !missaoCtx.feitas.includes(def.etapas[i].id));
+    if (!etapas.length) etapas = MISSAO_ETAPAS[phase].slice(-1);
     missaoCtx.modulos = fase.modulos.filter(Boolean).length;
     missaoCtx.medidor = fase.medidor;
     showScreen(equipScreen);
     painel.abre({
-      def, etapas: MISSAO_ETAPAS[phase], ctx: missaoCtx, salvo: missaoCtx.salvo,
-      rosto: STAGES[stageIdx].bossAvatarId ? avatarSrc(STAGES[stageIdx].bossAvatarId) : "",
-      som: somEquip,
-      aoResponder: () => {},
+      def, etapas, ctx: missaoCtx, salvo: missaoCtx.salvo,
+      rosto: avatarSrc(att.professor), som: somEquip,
+      aoResponder: (id, primeira) => { anotaResposta(id, primeira ? "inicial" : "ajuda"); if (primeira) ganhaXp(id, 10); SAVE.salva(); },
       aoTestar: (ok, testes, estado) => {
         missaoCtx.salvo = estado;
-        if (ok) { score += Math.max(60, 160 - 20 * (testes - 1)); xp += 50; gainCharge(20); }
+        if (ok) {
+          score += Math.max(60, 160 - 20 * (testes - 1)); ganhaXp("eq:" + estado.etapa, 50); gainCharge(20);
+          if (estado.etapa === "transfere") anotaResposta("eq:transfere", testes === 1 && !painel.guia ? "dominio" : "ajuda");
+        }
+        salvaTentativa();
       },
-      aoEtapa: () => { missaoCtx.salvo = null; },
-      aoFim: () => {
-        if (phase === "boss") { worldDone(); return; }
-        const n = phase === "soldier1" ? 1 : 2;
-        worldProgress[stageIdx] = Math.max(worldProgress[stageIdx], n);
-        liberaGuarda(phase); snapCam();
-        openFase();
-      }
+      aoEtapa: (id) => { missaoCtx.salvo = null; missaoCtx.feitas.push(id); salvaTentativa(); },
+      aoFim: () => { if (phase === "boss") worldDone(); else avancaMundo(); }
+    });
+    voltaEquip = () => { salvaTentativa(); renderHub(); showScreen(hubScreen); };
+    eqVoltar.textContent = "🗺️ Temas";
+    renderPoderes("equip");
+  }
+  const eqVoltar = document.getElementById("eqVoltar");
+  let voltaEquip = () => {};
+  eqVoltar.addEventListener("click", () => { SFX.tap(); voltaEquip(); });
+
+  // Soldado vencido (nas perguntas ou no equipamento): segue o percurso
+  function avancaMundo() {
+    att.prog = Math.max(att.prog, phase === "soldier1" ? 1 : 2);
+    liberaGuarda(phase); snapCam();
+    salvaTentativa();
+    openFase();
+  }
+
+  /* Estação do mundo: equipamento opcional no caminho, e também a ação de
+   * alguns professores entre os dois golpes. */
+  function openEstacao(etapa, { fim, volta, semPrevisao, rotuloVolta }) {
+    const base = window.NATAL_ESTACOES.ESTACOES[STAGES[stageIdx].id];
+    const etapas = base.etapas.slice();
+    if (semPrevisao) etapas[0] = { ...etapas[0], semPrevisao: true, titulo: "Só pelo medidor", fala: () => "Cobri o gráfico. A meta é a mesma: chegue nela lendo só o medidor." };
+    showScreen(equipScreen);
+    painel.abre({
+      def: { ...base, etapas }, etapas: [etapa], ctx: { hist: {} }, salvo: null, rosto: avatarSrc(att.professor), som: somEquip,
+      podePular: 4,
+      aoResponder: () => {}, aoEtapa: () => {},
+      aoTestar: (ok, testes) => { if (ok) { score += Math.max(20, 60 - 10 * (testes - 1)); gainCharge(30); } },
+      aoFim: () => fim(painel.venceu ? { resumo: base.resumo(painel.s), testes: painel.testes } : null)
+    });
+    voltaEquip = volta;
+    eqVoltar.textContent = rotuloVolta;
+    renderPoderes("equip");
+  }
+  function operaEstacao() {
+    marioActive = false;
+    const volta = () => { snapCam(); openFase(); };
+    openEstacao(0, {
+      rotuloVolta: "↩️ Percurso", volta,
+      fim: (r) => { if (r) { att.estacao = r; ganhaXp("estacao", 30); salvaTentativa(); } volta(); if (r) avisa("Equipamento ajustado: +30% de carga. O chefe vai saber disso."); }
     });
   }
-  document.getElementById("eqVoltar").addEventListener("click", () => {
-    SFX.tap();
-    renderHub();
-    showScreen(hubScreen);
-  });
+
+  /* -------------------------------------------------------------
+   * 6B. Técnicas do bonequinho e do aliado: uma vez por missão cada
+   * ------------------------------------------------------------- */
+  const LUGARES = { fase: "no percurso", equip: "em um equipamento", batalha: "na batalha" };
+  function poderDe(quem) {
+    const id = quem === "eu" ? selectedAvatarId : att.aliado;
+    if (!id) return null;
+    const chave = PROF.PROFESSORES[id].tecnica;
+    return { quem, id, chave, tec: TEC[chave], usado: quem === "eu" ? att.euUsei : att.aliadoUsou };
+  }
+  function renderPoderes(ctx) {
+    const cont = { fase: fasePoderes, equip: eqPoderes, batalha: batPoderes }[ctx];
+    cont.innerHTML = "";
+    if (!att) return;
+    ["eu", "aliado"].forEach((quem) => {
+      const p = poderDe(quem);
+      if (!p) return;
+      const aqui = p.tec.onde === "qualquer" || p.tec.onde === ctx;
+      if (ctx !== "fase" && !aqui) return; // fora do percurso, só mostra o que serve ali
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "poder" + (p.usado ? " usado" : "") + (aqui ? "" : " fora");
+      b.innerHTML = `<img src="${avatarSrc(p.id)}" alt=""><span><strong>${p.tec.icone} ${p.tec.nome}</strong><small>${p.usado ? "já usado nesta missão" : aqui ? (quem === "eu" ? "1 uso" : `1 uso · ${PROF.CUSTO_ALIADO}% ⚡`) : "para o equipamento"}</small></span>`;
+      b.addEventListener("click", () => {
+        const r = usaPoder(p, ctx);
+        const diz = { fase: (t) => avisa(t, 3200), equip: (t) => painel.recado(t), batalha: (t) => { batRecado.textContent = t; } }[ctx];
+        if (r) diz(r);
+        if (ctx === "fase") renderFaseHud(); else renderPoderes(ctx);
+      });
+      cont.appendChild(b);
+    });
+    if (ctx === "fase" && !modoMissao && fase && fase.estacaoPerto) {
+      const b = document.createElement("button");
+      b.type = "button"; b.id = "operarBtn"; b.className = "poder operar";
+      b.innerHTML = `<span><strong>🎛️ Operar</strong><small>${att.estacao ? "refazer o ajuste" : "opcional: +30% ⚡"}</small></span>`;
+      b.addEventListener("click", () => { SFX.tap(); operaEstacao(); });
+      cont.prepend(b);
+    }
+  }
+  // Devolve o recado para o jogador. O uso só é gasto quando o efeito acontece.
+  function usaPoder(p, ctx) {
+    const { tec, chave, quem } = p;
+    if (p.usado) return "Essa técnica já foi usada nesta missão.";
+    if (tec.onde !== "qualquer" && tec.onde !== ctx) return `${tec.nome} funciona ${LUGARES[tec.onde]}.`;
+    if (quem === "aliado" && superCharge < PROF.CUSTO_ALIADO) return `Chamar o(a) aliado(a) custa ${PROF.CUSTO_ALIADO}% da carga, e você tem ${superCharge}%.`;
+    let recado = "";
+    if (chave === "pulso") {
+      if (!PLAT.derrete(fase)) return "Chegue mais perto de uma barreira de gelo.";
+      recado = "O gelo derreteu.";
+    } else if (chave === "ativacao") {
+      fase.puloExtra = 10; fase.puloExtraUsado = false;
+      recado = "Toque em PULAR de novo no ar: vale por 10 segundos, uma vez.";
+    } else if (chave === "cristal") {
+      fase.congelado = 5; recado = "Obstáculos paralisados por 5 segundos.";
+    } else if (chave === "ligacao") {
+      att.protegido = true; recado = "Um coração protegido no próximo erro ou tombo.";
+    } else if (chave === "catalise") {
+      const livres = fase.molsPegas - att.molsGastas;
+      if (livres < 3) return `São precisas 3 moléculas; você tem ${livres}.`;
+      if (superCharge >= 100) return "A carga já está em 100%.";
+      att.molsGastas += 3;
+      if (quem === "aliado") superCharge -= PROF.CUSTO_ALIADO;
+      gainCharge(40); recado = "3 moléculas viraram 40% de carga.";
+    } else if (chave === "mistura") {
+      const outros = P.aliados.filter((id) => id !== att.aliado);
+      if (!outros.length) return "Ainda não há outro aliado para trocar. Vença mais um chefe.";
+      openTrocaAliado(outros, ctx, quem);
+      return "";
+    } else {
+      const r = painel.tecnica(chave);
+      if (r !== true) return r;
+      recado = { espectro: "O que mudou desde o último teste aparece marcado.", equilibrio: "Ajuste anterior restaurado. Compare os dois.", estrela: "A curva prevista está no desenho." }[chave];
+    }
+    if (quem === "eu") att.euUsei = true;
+    else { att.aliadoUsou = true; if (chave !== "catalise") superCharge -= PROF.CUSTO_ALIADO; }
+    SFX.superCharge();
+    if (ctx === "batalha") updateHud();
+    salvaTentativa();
+    return recado;
+  }
+  function openTrocaAliado(outros, ctx, quem) {
+    const estava = marioActive;
+    marioActive = false;
+    const fecha = () => { openModal(aliadoModal, false); if (ctx === "fase") { marioActive = estava; renderFaseHud(); } else renderPoderes(ctx); };
+    aliadoOpcoes.innerHTML = "";
+    outros.forEach((id) => {
+      const k = TEC[PROF.PROFESSORES[id].tecnica];
+      const b = document.createElement("button");
+      b.type = "button"; b.className = "bf-op bf-com-rosto";
+      b.innerHTML = `<img src="${avatarSrc(id)}" alt=""><span><strong>${k.icone} ${k.nome}</strong><small>${k.efeito}</small><small class="custo">Custo: 1 uso e ${PROF.CUSTO_ALIADO}% da carga</small></span>`;
+      b.addEventListener("click", () => {
+        if (quem === "eu") att.euUsei = true; else superCharge = Math.max(0, superCharge - PROF.CUSTO_ALIADO);
+        att.aliado = id; att.aliadoUsou = false; // chega descansado; os dados coletados ficam
+        SFX.superCharge(); salvaTentativa(); fecha();
+      });
+      aliadoOpcoes.appendChild(b);
+    });
+    document.getElementById("aliadoFechar").onclick = () => { SFX.tap(); fecha(); };
+    openModal(aliadoModal);
+  }
+  const batRecado = document.getElementById("batRecado");
 
   function updateHud() {
     const st = STAGES[stageIdx];
@@ -873,6 +1160,7 @@
     const enc = getCurrentChallenge();
     hintPotions--;
     hintShown = true;
+    if (att.dicaLivre) att.dicaLivre = false; else hintHelped = true; // Análise: a primeira dica não conta como ajuda
     SFX.coin();
     hintText.innerHTML = enc.hint || "Releia o enunciado com calma e elimine os absurdos!";
     hintBox.style.display = "block";
@@ -890,11 +1178,13 @@
   }
 
   cmdRun.addEventListener("click", () => {
+    salvaTentativa();
     SFX.tap();
     renderHub();
     showScreen(hubScreen);
   });
   mapBtn.addEventListener("click", () => {
+    salvaTentativa();
     SFX.tap();
     renderHub();
     showScreen(hubScreen);
@@ -908,6 +1198,7 @@
     clearBattleFx();
     locked = false;
     hintShown = false;
+    hintHelped = false;
     currentAttemptMissed = false;
     superArmed = false;
     seqFirstLocked = false;
@@ -921,7 +1212,19 @@
     pokeMenu.style.display = "grid";
     hintBox.style.display = "none";
     questionPanel.style.display = "none";
+    acaoChefe.style.display = "none";
+    batRecado.textContent = "";
     feedbackBox.className = "feedback-box";
+    chefeAviso.style.display = "none";
+    if (isBoss) {
+      const k = tecnicaDoChefe();
+      const antes = att.estacao ? `${att.estacao.resumo} ` : "";
+      chefeAviso.innerHTML = `<img src="${avatarSrc(att.professor)}" alt="Professor(a) convidado(a)"><p>${bossRound === 0
+        ? `${antes}${k.acao === "fase" ? `Você passou pelo trecho que mudei com ${k.icone} ${k.nome}. Agora, as perguntas.` : `📣 No próximo turno, ${k.aviso}`}`
+        : "Último golpe. Mostre que a ideia ficou."}</p>`;
+      chefeAviso.style.display = "";
+    }
+    renderPoderes("batalha");
 
     updateHud();
 
@@ -1070,7 +1373,8 @@
       const usedSuper = superArmed;
       superArmed = false;
 
-      if (!currentAttemptMissed) { firstTryCorrect++; totalAnswered++; }
+      const ajudado = currentAttemptMissed || hintHelped || usedSuper;
+      anotaResposta(chaveEncontro(), ajudado ? "ajuda" : "inicial");
       combo++;
       if (!usedSuper) superCharge = Math.min(100, superCharge + 50);
 
@@ -1078,7 +1382,8 @@
       const bonus = (combo >= 2 ? 25 * combo : 0) + (usedSuper ? 150 : 0);
       const gained = basePts + bonus;
       score += gained;
-      xp += isBossKO ? 120 : (isBoss ? 80 : 50);
+      ganhaXp(chaveEncontro(), isBossKO ? 120 : (isBoss ? 80 : 50));
+      SAVE.salva();
       updateHud();
 
       if (usedSuper) {
@@ -1128,9 +1433,10 @@
         nextBtn.textContent = isBossKO ? "🏆 Concluir Tema!" : "🏃 Voltar para a Fase 2D!";
       }
     } else {
-      if (!currentAttemptMissed) { currentAttemptMissed = true; totalAnswered++; }
+      currentAttemptMissed = true;
       combo = 0;
-      hearts = Math.max(0, hearts - 1);
+      const seguro = seguraDano();
+      if (!seguro) hearts = Math.max(0, hearts - 1);
       updateHud();
       SFX.miss();
       triggerShake(false);
@@ -1139,7 +1445,8 @@
       enemyStateTimer = 0.55;
       setHeroPose("hurt", 0.5);
       spawnProjectile("enemy", "#bae6fd", false);
-      spawnFloater("-1 ❤️", 0.22, 0.34, "#f87171");
+      spawnFloater(seguro || "-1 ❤️", seguro ? 0.36 : 0.22, 0.34, seguro ? "#fbcfe8" : "#f87171");
+      if (seguro) renderPoderes("batalha");
       showBanner("CONTRA-ATAQUE!", "");
       counterLock = true;
       optionsList.classList.add("waiting");
@@ -1188,27 +1495,79 @@
       return;
     }
 
-    if (phase === "soldier1") {
-      worldProgress[stageIdx] = Math.max(worldProgress[stageIdx], 1);
-      liberaGuarda("soldier1"); snapCam();
-      openFase();
-    } else if (phase === "soldier2") {
-      worldProgress[stageIdx] = Math.max(worldProgress[stageIdx], 2);
-      liberaGuarda("soldier2"); snapCam();
-      openFase();
+    if (phase !== "boss") {
+      avancaMundo();
     } else if (bossRound === 0) {
-      bossRound = 1;
-      loadEncounter();
+      openAcaoChefe();
     } else {
       worldDone();
     }
   });
 
+  /* A ação que o(a) professor(a) anunciou no turno anterior */
+  function openAcaoChefe() {
+    const segundo = () => {
+      att.acaoFeita = true; bossRound = 1;
+      salvaTentativa();
+      showScreen(playScreen);
+      loadEncounter();
+    };
+    const k = tecnicaDoChefe();
+    if (att.acaoFeita || k.acao === "fase") { segundo(); return; }
+    if (k.acao === "perturba" || k.acao === "semprevisao") {
+      openEstacao(k.acao === "perturba" ? 1 : 0, { semPrevisao: k.acao === "semprevisao", rotuloVolta: "🗺️ Temas", fim: segundo, volta: () => { salvaTentativa(); renderHub(); showScreen(hubScreen); } });
+      return;
+    }
+    const id = STAGES[stageIdx].id, lig = PROF.LIGACAO[id];
+    const perguntas = k.acao === "medida" ? [PROF.MEDIDA[id]] : k.acao === "sentido" ? [PROF.SENTIDO[id]] : [
+      { q: `<strong>${lig.v}</strong>: em que unidade?`, ops: lig.un, porque: "" },
+      { q: `<strong>${lig.v}</strong>: com que instrumento?`, ops: lig.ins, porque: "Variável, unidade e instrumento ligados." }
+    ];
+    clearBattleFx();
+    pokeMenu.style.display = "none"; questionPanel.style.display = "none"; hintBox.style.display = "none";
+    chefeAviso.innerHTML = `<img src="${avatarSrc(att.professor)}" alt="Professor(a) convidado(a)"><p>${k.icone} ${k.nome}!</p>`;
+    enemyBadge.textContent = `${k.icone} Ação do(a) professor(a)`;
+    acaoChefe.style.display = "";
+    enemyState = "attack"; enemyStateTimer = 0.6;
+    showBanner(k.nome, "super");
+    questCard.scrollTop = 0;
+    const faz = (i) => EQ.perguntaCurta(acaoChefe, { ...perguntas[i], ops: perguntas[i].ops.map((o) => (o.ok || o.pista ? o : { ...o, pista: "Não combina com essa variável. Tente outra." })) }, (r) => {
+      if (r === "erro") {
+        SFX.miss();
+        const seguro = seguraDano();
+        if (!seguro && hearts > 1) hearts--; // a ação do chefe nunca encerra a batalha
+        spawnFloater(seguro || "-1 ❤️", 0.24, 0.34, "#f87171");
+        updateHud();
+        return;
+      }
+      SFX.coin(); gainCharge(i === perguntas.length - 1 ? 20 : 0); score += 40; updateHud();
+      const b = document.createElement("button");
+      b.type = "button"; b.className = "btn btn-primary eq-segue";
+      b.textContent = i < perguntas.length - 1 ? "Continuar" : "🔥 Último golpe";
+      b.addEventListener("click", () => { SFX.tap(); if (i < perguntas.length - 1) faz(i + 1); else segundo(); });
+      acaoChefe.appendChild(b);
+      scrollQuestTo(b);
+    });
+    faz(0);
+  }
+
+  let ultimaVitoria = null;
   function worldDone() {
-    worldProgress[stageIdx] = 3;
+    if (!att) return; // segundo toque no mesmo botão
     // Em Operações I a estrela vem do equipamento; as perguntas são treino
-    if (!temMissao(stageIdx) || modoMissao) completedWorlds.add(stageIdx);
-    if (completedWorlds.size >= STAGES.length) showVictory(); else openWorldClear();
+    const m = mundo(stageIdx), vale = !temMissao(stageIdx) || modoMissao;
+    const dados = fase.dados.filter(Boolean).length, tempo = Math.round(fase.t);
+    const r = m.recorde, melhor = score > r.pontos;
+    m.recorde = { pontos: Math.max(r.pontos, score), dados: Math.max(r.dados, dados), tempo: att.atalho ? r.tempo : r.tempo ? Math.min(r.tempo, tempo) : tempo };
+    const nova = vale && !m.estrela;
+    if (vale) m.estrela = true;
+    const novoAliado = vale && att.professor !== selectedAvatarId && !P.aliados.includes(att.professor) ? att.professor : null;
+    if (novoAliado) { P.aliados.push(novoAliado); P.aliado = novoAliado; }
+    ultimaVitoria = { nova, vale, novoAliado, melhor, dados, xp: att.xp };
+    m.tentativa = null;
+    SAVE.salva();
+    att = null;
+    if (nova && estrelas() >= STAGES.length) showVictory(); else openWorldClear();
   }
 
   function openWorldClear() {
@@ -1217,12 +1576,15 @@
     wcTitle.textContent = `${st.icon} ${st.shortName} Concluída!`;
     wcSub.textContent = modoMissao
       ? "O decantador voltou a funcionar: três metas atingidas e a ideia levada para uma nova vazão."
-      : completedWorlds.has(stageIdx)
+      : ultimaVitoria.vale
         ? `Você derrotou todos os desafios e deu K.O. em ${st.boss.name}!`
         : "Treino concluído! A estrela deste mundo vem da missão do decantador.";
-    wcXp.textContent = `+120 XP`;
+    wcXp.textContent = `+${ultimaVitoria.xp}`;
+    const al = ultimaVitoria.novoAliado, k = al && TEC[PROF.PROFESSORES[al].tecnica];
+    wcAliado.innerHTML = (al ? `<div class="bf-linha"><img src="${avatarSrc(al)}" alt=""><div><strong>Novo(a) aliado(a): ${k.icone} ${k.nome}</strong><small>${k.efeito}</small></div></div>` : "")
+      + `<p class="bf-recorde">📈 ${ultimaVitoria.dados}/3 dados do percurso${ultimaVitoria.melhor ? " · 🏅 novo recorde" : ""}</p>`;
     wcScore.textContent = score;
-    wcDone.textContent = `${completedWorlds.size}/${STAGES.length}`;
+    wcDone.textContent = `${estrelas()}/${STAGES.length}`;
     wcCopyToast.textContent = "";
     worldClearModal.classList.add("open");
     worldClearModal.setAttribute("aria-hidden", "false");
@@ -1237,7 +1599,7 @@
   wcReplayBtn.addEventListener("click", () => {
     worldClearModal.classList.remove("open");
     worldClearModal.setAttribute("aria-hidden", "true");
-    enterWorld(stageIdx, true);
+    enterWorld(stageIdx, modoMissao, true);
   });
 
   refillBtn.addEventListener("click", () => {
@@ -1247,10 +1609,15 @@
     retryModal.classList.remove("open");
     retryModal.setAttribute("aria-hidden", "true");
     loadEncounter();
+    currentAttemptMissed = true; // recarregar não transforma a próxima resposta em acerto inicial
+    pokeMenu.style.display = "none";
+    questionPanel.style.display = "block";
   });
   retryMapBtn.addEventListener("click", () => {
     retryModal.classList.remove("open");
     retryModal.setAttribute("aria-hidden", "true");
+    hearts = MAX_HEARTS;
+    salvaTentativa();
     renderHub();
     showScreen(hubScreen);
   });
@@ -1260,7 +1627,8 @@
    * ------------------------------------------------------------- */
   function showVictory() {
     SFX.victory();
-    const acc = totalAnswered > 0 ? Math.round((firstTryCorrect / totalAnswered) * 100) : 100;
+    const cont = contaRespostas();
+    const acc = cont.total ? Math.round((cont.inicial / cont.total) * 100) : 100;
     let rank = "Grão-Mestre da Engenharia Química";
     if (acc < 60) rank = "Sobrevivente da Prova Final";
     else if (acc < 80) rank = "Especialista de Laboratório";
@@ -1268,9 +1636,10 @@
 
     victoryAvatarImg.src = avatarSrc(selectedAvatarId);
     victoryRank.textContent = `🏅 ${rank}`;
-    statScore.textContent = score;
+    const totalPontos = P.trilhas[P.trilha].mundos.reduce((a, m) => a + m.recorde.pontos, 0);
+    statScore.textContent = totalPontos;
     statAcc.textContent = `${acc}%`;
-    statStages.textContent = `${completedWorlds.size}/${STAGES.length}`;
+    statStages.textContent = `${estrelas()}/${STAGES.length}`;
     copyToast.textContent = "";
     showScreen(victoryScreen);
     spawnVictoryFireworks();
@@ -1278,10 +1647,11 @@
 
   async function copyShareText(toastEl) {
     const cleanUrl = window.location.origin + window.location.pathname;
-    const acc = totalAnswered > 0 ? Math.round((firstTryCorrect / totalAnswered) * 100) : 100;
+    const cont = contaRespostas();
+    const acc = cont.total ? Math.round((cont.inicial / cont.total) * 100) : 100;
     const msg = [
-      `🎄⚗️ Completei ${completedWorlds.size}/${STAGES.length} temas na *Missão Natal Químico*!`,
-      `⭐ Pontuação: ${score} pts | Nível ${getLevel()}`,
+      `🎄⚗️ Completei ${estrelas()}/${STAGES.length} temas na *Missão Natal Químico*!`,
+      `⭐ Pontuação: ${P.trilhas[P.trilha].mundos.reduce((a, m) => a + m.recorde.pontos, 0)} pts | Nível ${getLevel()}`,
       `🎯 Precisão de 1ª tentativa: ${acc}%`,
       "",
       "Quero ver a equipe toda dando K.O. nos Chefes de Química e Eng. Química! 😄",
@@ -1386,7 +1756,7 @@
   function enemyGeo() {
     const isBoss = phase === "boss";
     const k = fighterScale();
-    const face = isBoss ? portrait(STAGES[stageIdx].bossAvatarId) : null;
+    const face = isBoss && att ? portrait(att.professor) : null;
     const r = Math.min(aW * 0.085, (isBoss ? 30 : 25) * k);
     return { x: aW * 0.79, y: floorY() - r * 1.12, r, face, isBoss };
   }
@@ -1699,7 +2069,7 @@
     }
 
     // Street Fighter Battle Arena Loop
-    if (playScreen.classList.contains("active")) {
+    if (playScreen.classList.contains("active") && att) {
 
       if (heroPoseTimer > 0) {
         heroPoseTimer = Math.max(0, heroPoseTimer - dt);
@@ -1836,5 +2206,5 @@
   requestAnimationFrame(tick);
 
   // Só para os testes (game.html?teste=1): deixa o robô enxergar o estado, sem mudar nada
-  if (params.get("teste") === "1") window.NATAL_ESPIAO = { get fase() { return fase; }, get ativa() { return marioActive; }, get vidas() { return hearts; } };
+  if (params.get("teste") === "1") window.NATAL_ESPIAO = { get fase() { return fase; }, get ativa() { return marioActive; }, get vidas() { return hearts; }, get att() { return att; }, get P() { return P; }, get carga() { return superCharge; }, set carga(v) { superCharge = v; }, get painel() { return painel; }, desafio: () => getCurrentChallenge() };
 })();
