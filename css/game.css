@@ -387,22 +387,31 @@ html, body {
   margin-top: 16px;
 }
 
-/* ---------- 3. Mario 2D Platformer ---------- */
-.mario-status-bar {
-  width: 100%;
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 8px;
-  margin-bottom: 8px;
-  font-size: 0.8rem;
-  font-weight: 800;
-  color: #fde68a;
+/* ---------- 3. Fase de plataforma ---------- */
+/* A fase ocupa a tela toda: HUD, percurso e controles, sem rolagem. */
+#marioScreen.active {
+  height: 100vh;
+  height: 100dvh;
+  min-height: 0;
+  overflow: hidden;
+  padding: max(8px, env(safe-area-inset-top)) 10px max(12px, env(safe-area-inset-bottom));
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
 }
+#marioScreen > .container {
+  flex: 1;
+  height: 100%;
+  min-height: 0;
+  gap: 8px;
+  align-items: stretch;
+}
+.fase-top .hud-bar:last-child { margin-bottom: 0; }
 .skip-btn {
   border: 1px solid rgba(255, 224, 130, 0.55);
   border-radius: 999px;
-  padding: 5px 11px;
+  padding: 7px 11px;
   background: rgba(15, 36, 70, 0.85);
   color: #fffbeb;
   font-family: var(--font-sans);
@@ -410,11 +419,15 @@ html, body {
   font-weight: 800;
   cursor: pointer;
 }
+.skip-btn.destaque { background: linear-gradient(135deg, #d97706, #b45309); border-color: #fde047; animation: chama 1s ease-in-out infinite; }
+@keyframes chama { 50% { transform: scale(1.06); } }
 .mario-wrap {
   position: relative;
   width: 100%;
-  height: clamp(232px, 38vh, 305px);
-  border-radius: 20px;
+  flex: 1 1 auto;
+  min-height: 120px;
+  max-height: 122vw;
+  border-radius: 18px;
   overflow: hidden;
   border: 2px solid rgba(255, 224, 130, 0.58);
   background: #08152e;
@@ -422,30 +435,45 @@ html, body {
   touch-action: none;
 }
 #marioCanvas {
-  width: 100%;
-  height: 100%;
-  display: block;
-}
-.mario-hero-head {
   position: absolute;
-  width: 34px;
-  height: 34px;
-  border-radius: 50%;
-  overflow: hidden;
-  border: 2px solid #ffd86b;
-  background: #0c1d3d;
-  pointer-events: none;
-  z-index: 4;
-  transform: translate(-50%, -50%);
-  box-shadow: 0 0 10px rgba(255, 216, 107, 0.5);
-}
-.mario-hero-head img {
+  inset: 0;
   width: 100%;
   height: 100%;
-  object-fit: cover;
-  object-position: center 22%;
   display: block;
 }
+.fase-tag {
+  position: absolute;
+  left: 8px;
+  top: 8px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: rgba(5, 13, 30, 0.66);
+  font-size: 0.7rem;
+  font-weight: 800;
+  color: #fde68a;
+  pointer-events: none;
+}
+.fase-aviso {
+  position: absolute;
+  left: 50%;
+  top: 38px;
+  transform: translate(-50%, -8px);
+  width: max-content;
+  max-width: 88%;
+  padding: 8px 13px;
+  border-radius: 12px;
+  background: rgba(5, 13, 30, 0.88);
+  border: 1px solid rgba(253, 224, 71, 0.6);
+  color: #fefce8;
+  font-size: 0.8rem;
+  font-weight: 700;
+  line-height: 1.3;
+  text-align: center;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.2s ease, transform 0.2s ease;
+}
+.fase-aviso.show { opacity: 1; transform: translate(-50%, 0); }
 .encounter-flash {
   position: absolute;
   inset: 0;
@@ -466,29 +494,21 @@ html, body {
 .encounter-flash.show {
   opacity: 1;
 }
-.mario-hint {
-  margin: 8px 0 10px;
-  text-align: center;
-  font-size: 0.78rem;
-  font-weight: 700;
-  color: #cbd5e1;
-}
 .touch-controls {
   width: 100%;
   display: flex;
   justify-content: space-between;
   align-items: center;
   gap: 12px;
-  padding: 2px 4px;
-  user-select: none;
 }
 .dpad-left {
   display: flex;
-  gap: 12px;
+  gap: 10px;
+  touch-action: none;
 }
 .pad-btn {
-  width: 68px;
-  height: 62px;
+  width: 72px;
+  height: 68px;
   border-radius: 18px;
   border: 2px solid rgba(255, 224, 130, 0.58);
   background: rgba(12, 30, 62, 0.88);
@@ -500,17 +520,37 @@ html, body {
   box-shadow: 0 8px 20px rgba(0, 0, 0, 0.45);
   touch-action: none;
 }
-.pad-btn:active, .pad-btn.pressed {
-  transform: scale(0.92);
+.dpad-left .pad-btn { pointer-events: none; }
+.pad-btn.pressed {
+  transform: scale(0.94);
   background: rgba(217, 119, 6, 0.75);
   border-color: #fde047;
 }
 .jump-btn {
+  flex: 1;
   width: auto;
-  min-width: 122px;
-  padding: 0 18px;
+  max-width: 170px;
+  min-width: 110px;
   font-size: 0.96rem;
   background: linear-gradient(135deg, #10b981, #047857);
+}
+@media (max-width: 350px) {
+  .pad-btn { width: 62px; height: 62px; }
+  .jump-btn { width: auto; }
+}
+/* Deitado: a fase usa a tela inteira e os controles ficam por cima, nos cantos */
+@media (orientation: landscape) and (max-height: 500px) {
+  #marioScreen > .container { max-width: none; position: relative; }
+  .fase-top { position: absolute; z-index: 6; top: 6px; left: 8px; right: 8px; display: flex; gap: 8px; justify-content: space-between; pointer-events: none; }
+  .fase-top .hud-bar { width: auto; margin: 0; }
+  .fase-top button { pointer-events: auto; }
+  .mario-wrap { max-height: none; }
+  .fase-tag { top: 42px; }
+  .fase-aviso { top: 44px; }
+  .touch-controls { position: absolute; z-index: 6; left: 0; right: 0; bottom: 10px; padding: 0 12px; pointer-events: none; }
+  .touch-controls .dpad-left, .touch-controls .jump-btn { pointer-events: auto; }
+  .pad-btn { opacity: 0.78; }
+  .jump-btn { flex: none; width: 120px; }
 }
 
 /* ---------- 4. Shared HUD & STICKY BATTLE ARENA ---------- */
@@ -521,7 +561,7 @@ html, body {
   justify-content: space-between;
   gap: 5px;
   margin-bottom: 6px;
-  flex-wrap: nowrap;
+  flex-wrap: wrap;
 }
 .hud-pill {
   display: inline-flex;

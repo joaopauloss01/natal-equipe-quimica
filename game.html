@@ -85,37 +85,32 @@
     </div>
   </section>
 
-  <!-- ==================== 3. MARIO 2D PLATFORMER SCREEN ==================== -->
+  <!-- ==================== 3. FASE DE PLATAFORMA ==================== -->
   <section id="marioScreen" class="screen">
     <div class="container">
-      <div class="hud-bar">
-        <button id="marioHubBtn" class="hud-pill" type="button">🗺️ Temas</button>
-        <div class="hud-pill" id="marioTopicPill">🧪 Orgânica</div>
-        <div class="hud-right">
+      <div class="fase-top">
+        <div class="hud-bar">
+          <button id="marioHubBtn" class="hud-pill" type="button">🗺️ Temas</button>
+          <div class="hud-pill" id="marioTopicPill">🧪 Orgânica</div>
+          <div class="hud-pill hud-hearts" id="marioHearts" aria-label="Vidas">❤️❤️❤️❤️❤️</div>
+        </div>
+        <div class="hud-bar">
           <div class="hud-pill">⭐ <span id="marioScore">0</span></div>
           <div class="hud-pill">⚡ <span id="marioSuper">50%</span></div>
+          <div class="hud-pill" title="Dados de laboratório">📈 <span id="marioDados">0/3</span></div>
+          <button id="skipToBattleBtn" class="skip-btn" type="button">⚔️ Ir à batalha</button>
         </div>
-      </div>
-
-      <div class="mario-status-bar">
-        <span id="marioCheckpointText">Inimigos derrotados: 0/3</span>
-        <button id="skipToBattleBtn" class="skip-btn" type="button">⚔️ Ir direto à batalha</button>
       </div>
 
       <div class="mario-wrap" id="marioWrap">
-        <canvas id="marioCanvas" aria-label="Fase 2D estilo Mario"></canvas>
-        <!-- HTML avatar head synced over running/jumping canvas body (no CORS taint) -->
-        <div id="marioHeroHead" class="mario-hero-head">
-          <img id="marioHeroHeadImg" src="assets/avatars/prof_9.jpg" alt="Herói correndo" />
-        </div>
+        <canvas id="marioCanvas" aria-label="Fase de plataforma 2D"></canvas>
+        <div id="marioCheckpointText" class="fase-tag">Soldados: 0/2</div>
+        <div id="faseAviso" class="fase-aviso" role="status"></div>
         <div id="marioEncounterFlash" class="encounter-flash" aria-hidden="true">⚠️ BATALHA!</div>
       </div>
 
-      <p class="mario-hint">Pegue moléculas (+10% ⚡) e bata nos blocos <strong>?</strong> por baixo! Alcance cada inimigo para batalhar.</p>
-
-      <!-- Mobile Ergonomic Touch D-Pad -->
       <div class="touch-controls">
-        <div class="dpad-left">
+        <div class="dpad-left" id="dpad">
           <button id="padLeft" class="pad-btn" type="button" aria-label="Mover para esquerda">◀️</button>
           <button id="padRight" class="pad-btn" type="button" aria-label="Mover para direita">▶️</button>
         </div>
@@ -358,6 +353,9 @@
   </div>
 
   <script src="js/questions.js"></script>
+  <script src="js/plataforma.js"></script>
+  <script src="js/fases.js"></script>
+  <script src="js/plataforma-desenho.js"></script>
   <script src="js/game.js"></script>
 </body>
 </html>

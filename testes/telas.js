@@ -2,8 +2,11 @@
 (async () => {
   "use strict";
   const p = new URLSearchParams(location.search);
-  const W = +(p.get("w") || 390), H = +(p.get("h") || 844);
-  const fonte = +(p.get("fonte") || 100);
+  // tamanhos=320x568,360x640@125 roda um depois do outro (@125 = fonte a 125%)
+  const lista = (p.get("tamanhos") || `${p.get("w") || 390}x${p.get("h") || 844}@${p.get("fonte") || 100}`)
+    .split(",").map((t) => { const [wh, f] = t.split("@"); const [w, h] = wh.split("x"); return { w: +w, h: +h, f: +(f || 100) }; });
+  let { w: W, h: H, f: fonte } = lista[0];
+  const curto = p.get("curto") === "1"; // só mostra falhas
   const base = p.get("base") || "../";
   const cena = p.get("cena") || "batalha";
   const pausa = p.get("pausa") || "";
@@ -12,9 +15,9 @@
   const linhas = [];
   let falhas = 0;
   const diz = (t) => { linhas.push(t); saida.textContent = linhas.join("\n"); };
-  const confere = (ok, t) => { if (!ok) falhas++; diz((ok ? "ok    " : "FALHA ") + t); return ok; };
+  let certos = 0;
+  const confere = (ok, t) => { if (ok) certos++; else falhas++; if (!ok || !curto) diz((ok ? "ok    " : "FALHA ") + t); return ok; };
   const espera = (ms) => new Promise((r) => setTimeout(r, ms));
-  quadro.width = W; quadro.height = H;
 
   const abre = (url) => new Promise((r) => { quadro.onload = r; quadro.src = url; });
   let doc, win;
@@ -53,14 +56,45 @@
     await abre(`${base}game.html?avatar=9${extra}`);
     win = quadro.contentWindow; doc = quadro.contentDocument;
     doc.documentElement.style.fontSize = fonte + "%";
+    // Celular não reserva largura para a barra de rolagem
+    const st = doc.createElement("style");
+    st.textContent = "*{scrollbar-width:none!important}";
+    doc.head.appendChild(st);
     await espera(400);
   }
 
-  const kit = { p, W, H, fonte, base, pausa, quadro, diz, confere, espera, abre, $, visivel, ate, toca, tocavel, sobraLateral, inicia,
-    get doc() { return doc; }, get win() { return win; } };
+  const kit = { p, base, pausa, quadro, diz, confere, espera, abre, $, visivel, ate, toca, tocavel, sobraLateral, inicia,
+    get doc() { return doc; }, get win() { return win; },
+    get W() { return W; }, get H() { return H; }, get fonte() { return fonte; } };
   window.KIT = kit;
 
   const cenas = {
+    /* Percurso de um ou mais mundos, só com toques: mundos=0,3,5 */
+    async fase() {
+      for (const mundo of (p.get("mundos") || "0").split(",").map(Number)) {
+        await inicia("&teste=1" + (p.get("extra") || ""));
+        await kit.carregaRobo();
+        toca($("#goHubBtn")); await espera(120);
+        toca(doc.querySelectorAll(".topic-card")[mundo]); await espera(300);
+        const w = $("#marioWrap").getBoundingClientRect(), pj = $("#padJump").getBoundingClientRect();
+        confere(w.bottom <= H && pj.bottom <= H && w.width > 0, `mundo ${mundo}: percurso ${Math.round(w.width)}x${Math.round(w.height)} e botões cabem na tela`);
+        confere(tocavel($("#padJump")) && tocavel($("#skipToBattleBtn")) && !sobraLateral().length, `mundo ${mundo}: botões alcançáveis, nada sobrando ${sobraLateral().slice(0, 3)}`);
+        if (pausa.startsWith("x")) { await kit.jogaFase((f) => f.j.x > +pausa.slice(1) && f.j.chao); fim("mundo " + mundo + " em " + pausa); }
+        for (const g of ["soldado 1", "soldado 2", "chefe"]) {
+          const r = await kit.jogaFase(null, 70);
+          confere(r.ok, `mundo ${mundo} até ${g}: ${r.tempo.toFixed(0)} s, ${r.perdeu || 0} coração(ões) perdidos, parou em x=${r.x}`);
+          if (!r.ok) break;
+          await ate(() => visivel($("#pokeMenu")), 4000, "batalha com " + g);
+          if (g === "chefe") break;
+          await espera(200);
+          toca($("#cmdAttack")); await espera(60);
+          const certa = [...doc.querySelectorAll(".opt-btn")].find((b) => b.dataset.correct === "true");
+          if (certa && visivel(certa)) toca(certa); else await resolveOrdem();
+          await espera(200); toca($("#nextBtn"));
+          await ate(() => visivel($("#marioWrap")), 3000, "volta à fase"); await espera(150);
+        }
+      }
+    },
     /* Batalha inteira de um mundo pelo atalho: menu, dica, erro, acerto, especial e K.O. */
     async batalha() {
       const mundo = +(p.get("mundo") || 0);
@@ -78,6 +112,52 @@
       await ate(() => $("#worldClearModal.open"), 3000, "fim do mundo");
       confere(true, "mundo concluído");
     }
+  };
+
+  /* Joga a fase de plataforma até o próximo guardião só com toques nos botões da tela. */
+  async function jogaFase(robo, ate_, maxSeg = 60) {
+    const R = robo, P = win.NATAL_PLATAFORMA, espiao = win.NATAL_ESPIAO;
+    const dp = $("#dpad"), pu = $("#padJump");
+    let lado = 0, pulando = false;
+    const ponto = (el, fx) => { const r = el.getBoundingClientRect(); return { bubbles: true, cancelable: true, pointerId: el === dp ? 11 : 12, pointerType: "touch", clientX: r.left + r.width * fx, clientY: r.top + r.height / 2, view: win }; };
+    const manda = (a) => {
+      const l = a.dir ? 1 : a.esq ? -1 : 0;
+      if (l !== lado) {
+        if (l === 0) dp.dispatchEvent(new win.PointerEvent("pointerup", ponto(dp, 0.5)));
+        else dp.dispatchEvent(new win.PointerEvent(lado === 0 ? "pointerdown" : "pointermove", ponto(dp, l > 0 ? 0.8 : 0.2)));
+        lado = l;
+      }
+      if (!!a.pulo !== pulando) { pulando = !!a.pulo; pu.dispatchEvent(new win.PointerEvent(pulando ? "pointerdown" : "pointerup", ponto(pu, 0.5))); }
+    };
+    const quadro_ = () => new Promise((r) => win.requestAnimationFrame(r));
+    const vidas0 = espiao.vidas;
+    let plano = [], base0 = null, planos = 0;
+    const t0 = espiao.fase.t;
+    while (espiao.ativa) {
+      const f = espiao.fase;
+      if (f.t - t0 > maxSeg) { manda({}); return { ok: false, tempo: f.t - t0, planos, x: Math.round(f.j.x) }; }
+      if (ate_ && ate_(f)) break;
+      const g = f.mapa.guardas.find((_, i) => !f.guardas[i]);
+      if (!plano.length || !base0) {
+        const r = R.busca(P.copia(f), (_, e) => e && e.t === "guarda", () => g.x - 38, 700, true);
+        plano = r ? r.acoes.slice() : [1]; base0 = P.copia(f); planos++;
+      }
+      const a = R.ACOES[plano.shift()];
+      manda(a);
+      const alvoT = f.t + R.QUADROS * P.PASSO;
+      while (espiao.ativa && espiao.fase.t < alvoT - 0.004) await quadro_();
+      // Confere se o jogo foi para onde o plano dizia; se desviou, planeja de novo
+      for (let q = 0; q < R.QUADROS; q++) P.passo(base0, a);
+      base0.eventos.length = 0;
+      if (Math.hypot(base0.j.x - espiao.fase.j.x, base0.j.y - espiao.fase.j.y) > 5) base0 = null;
+    }
+    manda({});
+    return { ok: true, tempo: espiao.fase.t - t0, planos, perdeu: vidas0 - espiao.vidas, x: Math.round(espiao.fase.j.x) };
+  }
+  kit.jogaFase = (ate_, m) => jogaFase(win.ROBO_FASES, ate_, m);
+  kit.carregaRobo = async () => {
+    const s = doc.createElement("script"); s.src = new URL("fases.js", location.href).href;
+    await new Promise((r) => { s.onload = r; doc.body.appendChild(s); });
   };
 
   async function rodada(fase) {
@@ -153,12 +233,22 @@
   kit.fim = fim;
   kit.cenas = cenas;
 
-  try {
-    diz(`${cena} · ${W}x${H} · fonte ${fonte}% · ${base}`);
-    if (window.CENAS_EXTRAS) Object.assign(cenas, window.CENAS_EXTRAS(kit));
-    await cenas[cena]();
-    diz(falhas ? `TERMINOU com ${falhas} falha(s)` : "TERMINOU sem falhas");
-  } catch (e) {
-    diz(e instanceof Parada ? "PAUSA " + e.message : "ERRO " + e.message);
+  if (window.CENAS_EXTRAS) Object.assign(cenas, window.CENAS_EXTRAS(kit));
+  let parou = false;
+  for (const tam of lista) {
+    ({ w: W, h: H, f: fonte } = tam);
+    quadro.width = W; quadro.height = H;
+    for (const nome of cena.split(",")) {
+      const antesOk = certos, antesFalha = falhas;
+      try {
+        await cenas[nome]();
+      } catch (e) {
+        if (e instanceof Parada) { diz("PAUSA " + e.message); parou = true; break; }
+        falhas++; diz("ERRO " + e.message);
+      }
+      diz(`== ${nome} ${W}x${H} fonte ${fonte}%: ${certos - antesOk} certos, ${falhas - antesFalha} falhas`);
+    }
+    if (parou) break;
   }
+  if (!parou) diz(falhas ? `TERMINOU com ${falhas} falha(s)` : "TERMINOU sem falhas");
 })();

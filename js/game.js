@@ -92,11 +92,14 @@
   const marioTopicPill = document.getElementById("marioTopicPill");
   const marioScore = document.getElementById("marioScore");
   const marioSuper = document.getElementById("marioSuper");
+  const marioHearts = document.getElementById("marioHearts");
+  const marioDados = document.getElementById("marioDados");
   const marioCheckpointText = document.getElementById("marioCheckpointText");
   const skipToBattleBtn = document.getElementById("skipToBattleBtn");
-  const marioHeroHead = document.getElementById("marioHeroHead");
-  const marioHeroHeadImg = document.getElementById("marioHeroHeadImg");
+  const marioWrap = document.getElementById("marioWrap");
+  const faseAviso = document.getElementById("faseAviso");
   const marioEncounterFlash = document.getElementById("marioEncounterFlash");
+  const dpad = document.getElementById("dpad");
   const padLeft = document.getElementById("padLeft");
   const padRight = document.getElementById("padRight");
   const padJump = document.getElementById("padJump");
@@ -217,6 +220,9 @@
     return {
       tap: () => tone(760, 0.09, 0.08, "sine"),
       coin: () => { tone(987.77, 0.08, 0.1, "sine", 0); tone(1318.5, 0.18, 0.1, "sine", 0.06); },
+      spring: () => tone(260, 0.3, 0.1, "triangle", 0, 1100),
+      stomp: () => { tone(300, 0.1, 0.13, "square", 0, 120); tone(700, 0.1, 0.08, "sine", 0.05); },
+      flag: () => { tone(659.25, 0.12, 0.1, "triangle"); tone(880, 0.2, 0.1, "triangle", 0.1); },
       jump: () => tone(320, 0.14, 0.08, "triangle", 0, 560),
       bump: () => tone(190, 0.16, 0.12, "square", 0, 110),
       fight: () => { tone(330, 0.16, 0.14, "square", 0, 440); tone(659.25, 0.26, 0.15, "triangle", 0.11); },
@@ -413,94 +419,83 @@
   victoryHubBtn.addEventListener("click", () => { SFX.tap(); renderHub(); showScreen(hubScreen); });
 
   /* -------------------------------------------------------------
-   * 6. Mario 2D Side-Scrolling Platformer World
+   * 6. Fase de plataforma (regras em plataforma.js, percursos em fases.js)
    * ------------------------------------------------------------- */
+  const PLAT = window.NATAL_PLATAFORMA;
   const marioCanvas = document.getElementById("marioCanvas");
   const mCtx = marioCanvas.getContext("2d");
+  const GUARDS = ["soldier1", "soldier2", "boss"];
   let mW = 360, mH = 260, mDpr = 1;
-  const WORLD_LEN = 1420;
-  let camX = 0;
   let marioActive = false;
-  let marioLocked = false;
+  let fase = null;         // estado do motor: continua o mesmo entre as batalhas
+  let faseAcum = 0;
+  let faseRecargas = 0;    // recargas seguidas no mesmo trecho
+  let cam = { x: 0, y: 0 };
+  let fParts = [];
+  let fTexts = [];
   const input = { left: false, right: false, jump: false };
 
-  const player = { x: 70, y: 0, vx: 0, vy: 0, onGround: true, facing: 1 };
-  let marioPlatforms = [];
-  let marioMols = [];
-  let marioBlocks = [];
-  let marioHazards = [];
-  let marioEnemies = [];
-  let marioPopups = [];
-
   function resizeMario() {
-    const rect = marioCanvas.parentElement.getBoundingClientRect();
-    if (rect.width === 0 || rect.height === 0) return;
-    mDpr = Math.min(window.devicePixelRatio || 1, 2);
-    mW = rect.width;
-    mH = rect.height;
+    const w = marioWrap.clientWidth, h = marioWrap.clientHeight;
+    if (w === 0 || h === 0) return;
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    if (w === mW && h === mH && dpr === mDpr && marioCanvas.width === Math.floor(w * dpr)) return;
+    mW = w; mH = h; mDpr = dpr;
     marioCanvas.width = Math.floor(mW * mDpr);
     marioCanvas.height = Math.floor(mH * mDpr);
   }
+  if (window.ResizeObserver) new ResizeObserver(resizeMario).observe(marioWrap);
   window.addEventListener("resize", resizeMario);
 
-  function buildMarioWorld(resetEnemies = false) {
+  function buildFase() {
+    const prog = Math.min(worldProgress[stageIdx], 3);
+    fase = PLAT.novaFase(window.NATAL_FASES.montaFase(stageIdx, null));
+    fParts = []; fTexts = []; faseAcum = 0; faseRecargas = 0;
+    GUARDS.forEach((k, i) => { if (i < prog) liberaGuarda(k); });
+    snapCam();
+  }
+
+  // Depois da batalha: o guardião sai do caminho e o jogador segue dali
+  function liberaGuarda(key) {
+    const i = fase.mapa.guardas.findIndex((g) => g.key === key);
+    if (i < 0) return;
+    const g = fase.mapa.guardas[i];
+    fase.guardas[i] = true;
+    fase.volta = { x: g.x + 34, y: g.y - PLAT.FIS.alt };
+    PLAT.renasce(fase);
+    faseRecargas = 0;
+  }
+
+  function viewSize() {
+    const k = Math.max(0.5, Math.min(mW / 305, mH / 235));
+    return { k, w: mW / k, h: mH / k };
+  }
+  function camAlvo(v) {
+    const j = fase.j;
+    return {
+      x: Math.max(0, Math.min(fase.mapa.larg - v.w, j.x + j.face * 30 - v.w * 0.38)),
+      y: Math.min(345 - v.h, j.y - v.h * 0.5)
+    };
+  }
+  function snapCam() { cam = camAlvo(viewSize()); }
+
+  function renderFaseHud() {
     const st = STAGES[stageIdx];
-    const groundY = 200; // virtual world coordinate height = 240
-    if (resetEnemies) worldProgress[stageIdx] = 0;
-    const prog = worldProgress[stageIdx];
-
-    marioPlatforms = [
-      { x: 185, y: 148, w: 96, h: 14 },
-      { x: 525, y: 144, w: 112, h: 14 },
-      { x: 710, y: 114, w: 86, h: 14 },
-      { x: 960, y: 146, w: 108, h: 14 }
-    ];
-
-    marioMols = [
-      { x: 155, y: 170, taken: false },
-      { x: 232, y: 122, taken: false },
-      { x: 325, y: 170, taken: false },
-      { x: 575, y: 118, taken: false },
-      { x: 750, y: 88, taken: false },
-      { x: 905, y: 168, taken: false },
-      { x: 1014, y: 120, taken: false },
-      { x: 1110, y: 170, taken: false }
-    ];
-
-    marioBlocks = [
-      { x: 270, y: 92, w: 30, h: 30, hit: false, reward: "super" },
-      { x: 645, y: 92, w: 30, h: 30, hit: false, reward: "heart" }
-    ];
-
-    marioHazards = [
-      { x: 495, y: groundY - 6, w: 46 },
-      { x: 915, y: groundY - 6, w: 46 }
-    ];
-
-    marioEnemies = [
-      { key: "soldier1", x: 420, y: groundY, defeated: prog > 0, isBoss: false, color: st.soldier1.bodyColor },
-      { key: "soldier2", x: 830, y: groundY, defeated: prog > 1, isBoss: false, color: st.soldier2.bodyColor },
-      { key: "boss",     x: 1210, y: groundY, defeated: prog > 2, isBoss: true, color: st.boss.bodyColor }
-    ];
-
-    // Place player just past last defeated enemy
-    const spawnXs = [68, 455, 865, 1240];
-    player.x = spawnXs[Math.min(prog, 3)];
-    player.y = groundY - 36;
-    player.vx = 0;
-    player.vy = 0;
-    player.onGround = true;
-    player.facing = 1;
-    camX = Math.max(0, player.x - 100);
-    marioPopups = [];
-    marioLocked = false;
-    marioEncounterFlash.classList.remove("show");
-
-    marioHeroHeadImg.src = avatarSrc(selectedAvatarId);
     marioTopicPill.textContent = `${st.icon} ${st.shortName}`;
     marioScore.textContent = score;
     marioSuper.textContent = `${superCharge}%`;
-    marioCheckpointText.textContent = `Inimigos derrotados: ${Math.min(prog, 3)}/3`;
+    marioHearts.textContent = "❤️".repeat(hearts) + "🖤".repeat(Math.max(0, MAX_HEARTS - hearts));
+    marioDados.textContent = `${fase.dados.filter(Boolean).length}/${fase.dados.length}`;
+    const prog = Math.min(worldProgress[stageIdx], 3);
+    marioCheckpointText.textContent = prog >= 2 ? "Falta o chefe" : `Soldados: ${prog}/2`;
+  }
+
+  let avisoTimer = 0;
+  function avisa(texto, ms = 2600) {
+    faseAviso.textContent = texto;
+    faseAviso.classList.add("show");
+    window.clearTimeout(avisoTimer);
+    avisoTimer = window.setTimeout(() => faseAviso.classList.remove("show"), ms);
   }
 
   function enterWorld(idx, resetAll = false) {
@@ -511,19 +506,26 @@
     }
     hearts = MAX_HEARTS;
     hintPotions = 3;
-    buildMarioWorld(false);
+    buildFase();
+    openFase();
+  }
+  function openFase() {
     marioActive = true;
+    marioEncounterFlash.classList.remove("show");
+    skipToBattleBtn.classList.remove("destaque");
     showScreen(marioScreen);
+    renderFaseHud();
   }
 
   function launchBattleFromMario(enemyKey) {
+    if (!marioActive) return;
     marioActive = false;
-    marioLocked = true;
     input.left = false; input.right = false; input.jump = false;
     marioEncounterFlash.classList.add("show");
     SFX.fight();
     window.setTimeout(() => {
       marioEncounterFlash.classList.remove("show");
+      if (!marioScreen.classList.contains("active")) return; // saiu para o mapa no meio do aviso
       phase = enemyKey;
       bossRound = 0;
       showScreen(playScreen);
@@ -539,21 +541,32 @@
   });
 
   skipToBattleBtn.addEventListener("click", () => {
-    const nextEnemy = marioEnemies.find((e) => !e.defeated);
-    launchBattleFromMario(nextEnemy ? nextEnemy.key : "boss");
+    launchBattleFromMario(GUARDS[Math.min(worldProgress[stageIdx], 2)]);
   });
 
-  // Ergonomic touch D-Pad bindings (prevents stuck-key bug if finger slides away)
-  function bindHold(el, prop) {
-    const down = (e) => { e.preventDefault(); input[prop] = true; el.classList.add("pressed"); };
-    const up = (e) => { e.preventDefault(); input[prop] = false; el.classList.remove("pressed"); };
-    el.addEventListener("pointerdown", down);
-    el.addEventListener("pointerup", up);
-    el.addEventListener("pointercancel", up);
-    el.addEventListener("pointerleave", up);
+  /* Direcional em uma peça só: dá para escorregar o dedo de um lado para o outro. */
+  function dpadAt(e) {
+    const r = dpad.getBoundingClientRect();
+    const right = e.clientX > r.left + r.width / 2;
+    input.left = !right; input.right = right;
+    padLeft.classList.toggle("pressed", !right);
+    padRight.classList.toggle("pressed", right);
   }
-  bindHold(padLeft, "left");
-  bindHold(padRight, "right");
+  function dpadOff() {
+    input.left = false; input.right = false;
+    padLeft.classList.remove("pressed"); padRight.classList.remove("pressed");
+  }
+  let dpadPointer = null;
+  dpad.addEventListener("pointerdown", (e) => {
+    e.preventDefault();
+    dpadPointer = e.pointerId;
+    try { dpad.setPointerCapture(e.pointerId); } catch { /* toque sintético */ }
+    dpadAt(e);
+  });
+  dpad.addEventListener("pointermove", (e) => { if (e.pointerId === dpadPointer) dpadAt(e); });
+  ["pointerup", "pointercancel", "lostpointercapture"].forEach((ev) => dpad.addEventListener(ev, (e) => {
+    if (e.pointerId === dpadPointer) { dpadPointer = null; dpadOff(); }
+  }));
   padJump.addEventListener("pointerdown", (e) => {
     e.preventDefault();
     input.jump = true;
@@ -562,289 +575,108 @@
   ["pointerup", "pointercancel", "pointerleave"].forEach((ev) => {
     padJump.addEventListener(ev, () => { input.jump = false; padJump.classList.remove("pressed"); });
   });
-  window.addEventListener("blur", () => { input.left = false; input.right = false; input.jump = false; });
+  marioScreen.addEventListener("contextmenu", (e) => e.preventDefault());
+  window.addEventListener("blur", () => { dpadOff(); input.jump = false; });
 
+  const KEYS = { ArrowLeft: "left", a: "left", ArrowRight: "right", d: "right", ArrowUp: "jump", " ": "jump", w: "jump" };
+  const keyOf = (e) => KEYS[e.key] || KEYS[e.key.toLowerCase()];
   window.addEventListener("keydown", (e) => {
-    if (!marioActive) return;
-    if (e.key === "ArrowLeft" || e.key.toLowerCase() === "a") input.left = true;
-    if (e.key === "ArrowRight" || e.key.toLowerCase() === "d") input.right = true;
-    if (e.key === "ArrowUp" || e.key === " " || e.key.toLowerCase() === "w") {
-      e.preventDefault();
-      input.jump = true;
+    if (!marioActive || !keyOf(e)) return;
+    e.preventDefault();
+    input[keyOf(e)] = true;
+  });
+  window.addEventListener("keyup", (e) => { if (keyOf(e)) input[keyOf(e)] = false; });
+
+  function fText(x, y, texto, cor) { fTexts.push({ x, y, texto, cor, vida: 0 }); }
+  function fBurst(x, y, cor, n = 10, v = 70) {
+    for (let i = 0; i < n; i++) {
+      const a = Math.random() * Math.PI * 2, s = v * (0.4 + Math.random());
+      fParts.push({ x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s - 20, r: 1.4 + Math.random() * 2.2, cor, vida: 0, max: 0.35 + Math.random() * 0.4 });
     }
-  });
-  window.addEventListener("keyup", (e) => {
-    if (e.key === "ArrowLeft" || e.key.toLowerCase() === "a") input.left = false;
-    if (e.key === "ArrowRight" || e.key.toLowerCase() === "d") input.right = false;
-    if (e.key === "ArrowUp" || e.key === " " || e.key.toLowerCase() === "w") input.jump = false;
-  });
+  }
+  function gainCharge(n) { superCharge = Math.min(100, superCharge + n); }
+
+  function perdeCoracaoNaFase() {
+    hearts--;
+    SFX.miss();
+    if (navigator.vibrate) navigator.vibrate(40);
+    if (hearts > 0) return;
+    // Ninguém fica preso: volta à última bandeira com a energia cheia
+    hearts = MAX_HEARTS;
+    faseRecargas++;
+    PLAT.renasce(fase);
+    if (faseRecargas >= 2) {
+      skipToBattleBtn.classList.add("destaque");
+      avisa("Trecho difícil? Dá para ir direto à batalha pelo botão de cima.", 4200);
+    } else avisa("Energia recarregada! De volta à última bandeira.");
+  }
+
+  function trataEvento(e) {
+    const j = fase.j;
+    switch (e.t) {
+      case "pulo": SFX.jump(); fBurst(j.x, j.y + 34, "#ffffff", 4, 34); break;
+      case "mola": SFX.spring(); fBurst(e.x, e.y, "#fca5a5", 8); break;
+      case "mol":
+        score += 5; gainCharge(4); SFX.coin();
+        fBurst(e.x, e.y, "#67e8f9", 6, 50);
+        break;
+      case "dado":
+        score += 60; gainCharge(10); SFX.superCharge();
+        fBurst(e.x, e.y, "#fde047", 20, 110); fText(e.x, e.y - 16, "Dado de laboratório!");
+        break;
+      case "bloco":
+        SFX.coin(); fBurst(e.x, e.y, "#fde047", 10);
+        if (e.premio === "coracao") { hearts = Math.min(MAX_HEARTS, hearts + 1); fText(e.x, e.y - 8, "+1 ❤️"); }
+        else { gainCharge(20); fText(e.x, e.y - 8, "+20% ⚡"); }
+        break;
+      case "pisao": SFX.stomp(); score += 10; fBurst(e.x, e.y, STAGES[stageIdx].color, 14, 90); fText(e.x, e.y - 12, "+10"); break;
+      case "bandeira": SFX.flag(); fText(e.x, e.y - 54, "Ponto salvo"); faseRecargas = 0; break;
+      case "cristal": SFX.coin(); gainCharge(5); fBurst(e.x, e.y, "#ddd6fe", 14, 90); fText(e.x, e.y - 10, "+5% ⚡"); break;
+      case "porta": SFX.flag(); fText(j.x, j.y - 14, "Passagem aberta"); break;
+      case "portaFechada": if (!faseAviso.classList.contains("show")) avisa(`Faltam ${e.falta} moléculas deste trecho para abrir a passagem.`); break;
+      case "derreteu": SFX.superCharge(); fBurst(e.x, e.y, "#bae6fd", 26, 120); break;
+      case "puloExtra": SFX.spring(); fBurst(e.x, e.y, "#fde047", 14, 90); break;
+      case "dano": fText(e.x, e.y - 12, "-1 ❤️", "#fca5a5"); fBurst(e.x, e.y + 14, "#f87171", 12, 90); perdeCoracaoNaFase(); break;
+      case "queda": fText(j.x, j.y - 16, "-1 ❤️", "#fca5a5"); perdeCoracaoNaFase(); snapCam(); break;
+      case "guarda": launchBattleFromMario(e.key); break;
+    }
+  }
 
   function updateAndDrawMario(dt, t) {
-    if (marioCanvas.width === 0 || Math.abs(marioCanvas.clientWidth - mW) > 2) resizeMario();
-    const st = STAGES[stageIdx];
-    const scaleY = mH / 240;
-    const scaleX = scaleY; // keep crisp proportions
-    const viewWorldW = mW / scaleX;
-    const groundY = 200;
-
-    if (!marioLocked) {
-      const accel = 225;
-      if (input.left) { player.vx = -accel; player.facing = -1; }
-      else if (input.right) { player.vx = accel; player.facing = 1; }
-      else player.vx *= 0.78;
-
-      if (input.jump && player.onGround) {
-        player.vy = -370;
-        player.onGround = false;
-        SFX.jump();
-      }
-
-      const prevY = player.y;
-      player.vy += 940 * dt;
-      player.x += player.vx * dt;
-      player.y += player.vy * dt;
-      player.x = Math.max(22, Math.min(WORLD_LEN - 26, player.x));
-
-      player.onGround = false;
-
-      // Ground collision
-      if (player.y + 36 >= groundY) {
-        player.y = groundY - 36;
-        player.vy = 0;
-        player.onGround = true;
-      }
-
-      // Platform top collisions
-      for (const pl of marioPlatforms) {
-        if (player.vy >= 0 && player.x + 12 > pl.x && player.x - 12 < pl.x + pl.w) {
-          if (prevY + 36 <= pl.y + 8 && player.y + 36 >= pl.y) {
-            player.y = pl.y - 36;
-            player.vy = 0;
-            player.onGround = true;
-          }
+    if (marioCanvas.width === 0 || !fase) { resizeMario(); return; }
+    if (marioActive) {
+      faseAcum = Math.min(0.1, faseAcum + dt);
+      const ent = { esq: input.left, dir: input.right, pulo: input.jump };
+      let mudou = false;
+      while (faseAcum >= PLAT.PASSO && marioActive) {
+        faseAcum -= PLAT.PASSO;
+        PLAT.passo(fase, ent);
+        if (fase.eventos.length) {
+          const evs = fase.eventos.splice(0);
+          evs.forEach(trataEvento);
+          mudou = true;
         }
       }
-
-      // '?' Gift Blocks (bonk from below!)
-      for (const bl of marioBlocks) {
-        if (bl.hit) continue;
-        if (player.vy < 0 && player.x + 12 > bl.x && player.x - 12 < bl.x + bl.w) {
-          if (player.y <= bl.y + bl.h && prevY >= bl.y + bl.h - 16) {
-            bl.hit = true;
-            player.vy = 60;
-            SFX.coin();
-            if (bl.reward === "super") {
-              superCharge = Math.min(100, superCharge + 25);
-              marioPopups.push({ x: bl.x + 15, y: bl.y - 8, text: "+25% ⚡", life: 0 });
-            } else {
-              hearts = Math.min(MAX_HEARTS, hearts + 1);
-              marioPopups.push({ x: bl.x + 15, y: bl.y - 8, text: "+1 ❤️", life: 0 });
-            }
-            marioSuper.textContent = `${superCharge}%`;
-          }
-        }
-      }
-
-      // Collectible molecules
-      for (const m of marioMols) {
-        if (m.taken) continue;
-        if (Math.hypot(player.x - m.x, (player.y + 18) - m.y) < 28) {
-          m.taken = true;
-          score += 15;
-          superCharge = Math.min(100, superCharge + 10);
-          SFX.coin();
-          marioScore.textContent = score;
-          marioSuper.textContent = `${superCharge}%`;
-          marioPopups.push({ x: m.x, y: m.y - 6, text: "+15", life: 0 });
-        }
-      }
-
-      // Gentle frost/acid puddle bump (no frustrating death)
-      for (const hz of marioHazards) {
-        if (player.y + 36 >= groundY - 4 && player.x + 10 > hz.x && player.x - 10 < hz.x + hz.w) {
-          player.vy = -210;
-          player.x -= 28 * player.facing;
-          SFX.bump();
-          marioPopups.push({ x: player.x, y: player.y, text: "Opa!", life: 0 });
-        }
-      }
-
-      // Trigger Pokémon-style encounter upon reaching an undefeated enemy!
-      for (const en of marioEnemies) {
-        if (en.defeated) continue;
-        if (Math.abs(player.x - en.x) < 42) {
-          launchBattleFromMario(en.key);
-          break;
-        }
-      }
-
-      // Smooth camera tracking
-      const targetCam = player.x - viewWorldW * 0.34;
-      camX += (Math.max(0, Math.min(WORLD_LEN - viewWorldW, targetCam)) - camX) * 0.14;
+      if (mudou) renderFaseHud();
     }
+    const v = viewSize(), alvo = camAlvo(v);
+    const e = 1 - Math.exp(-dt * 7);
+    cam.x += (alvo.x - cam.x) * e;
+    cam.y += (alvo.y - cam.y) * (1 - Math.exp(-dt * 5));
+    cam.x = Math.max(0, Math.min(fase.mapa.larg - v.w, cam.x));
 
-    // Draw world
-    mCtx.save();
-    mCtx.scale(mDpr, mDpr);
-
-    // Night winter sky
-    const sky = mCtx.createLinearGradient(0, 0, 0, mH);
-    sky.addColorStop(0, "#050d22");
-    sky.addColorStop(0.65, "#112852");
-    sky.addColorStop(1, "#1e3a6d");
-    mCtx.fillStyle = sky;
-    mCtx.fillRect(0, 0, mW, mH);
-
-    // Subtle colored aurora
-    const ag = mCtx.createRadialGradient(mW * 0.5, mH * 0.28, 10, mW * 0.5, mH * 0.28, mW * 0.6);
-    ag.addColorStop(0, st.color + "33");
-    ag.addColorStop(1, "rgba(0,0,0,0)");
-    mCtx.fillStyle = ag;
-    mCtx.fillRect(0, 0, mW, mH);
+    fParts.forEach((q) => { q.vida += dt; q.x += q.vx * dt; q.y += q.vy * dt; q.vy += 160 * dt; });
+    fParts = fParts.filter((q) => q.vida < q.max);
+    fTexts.forEach((q) => { q.vida += dt; });
+    fTexts = fTexts.filter((q) => q.vida < 1.2);
 
     mCtx.save();
-    mCtx.scale(scaleX, scaleY);
-    mCtx.translate(-camX, 0);
-
-    // Distant pine silhouettes (parallax vibe)
-    mCtx.fillStyle = "rgba(10, 22, 48, 0.72)";
-    for (let tx = 80; tx < WORLD_LEN; tx += 155) {
-      mCtx.beginPath();
-      mCtx.moveTo(tx, groundY - 76);
-      mCtx.lineTo(tx - 32, groundY);
-      mCtx.lineTo(tx + 32, groundY);
-      mCtx.closePath();
-      mCtx.fill();
-    }
-
-    // Snowy ground floor
-    mCtx.fillStyle = "#476a96";
-    mCtx.fillRect(0, groundY, WORLD_LEN, 48);
-    mCtx.fillStyle = "#dceaf7";
-    mCtx.fillRect(0, groundY, WORLD_LEN, 10);
-
-    // Platforms
-    for (const pl of marioPlatforms) {
-      mCtx.fillStyle = "#334e74";
-      mCtx.fillRect(pl.x, pl.y, pl.w, pl.h);
-      mCtx.fillStyle = "#e2f0fb";
-      mCtx.fillRect(pl.x, pl.y, pl.w, 6);
-    }
-
-    // '?' Gift Blocks
-    for (const bl of marioBlocks) {
-      mCtx.fillStyle = bl.hit ? "#475569" : "#f59e0b";
-      mCtx.strokeStyle = bl.hit ? "#94a3b8" : "#fef08a";
-      mCtx.lineWidth = 2;
-      mCtx.fillRect(bl.x, bl.y, bl.w, bl.h);
-      mCtx.strokeRect(bl.x, bl.y, bl.w, bl.h);
-      mCtx.fillStyle = "#fffbeb";
-      mCtx.font = "900 18px Nunito, sans-serif";
-      mCtx.textAlign = "center";
-      mCtx.textBaseline = "middle";
-      mCtx.fillText(bl.hit ? "✓" : "?", bl.x + bl.w / 2, bl.y + bl.h / 2 + 1);
-    }
-
-    // Bubbling puddles
-    for (const hz of marioHazards) {
-      mCtx.fillStyle = st.color;
-      mCtx.globalAlpha = 0.72 + 0.2 * Math.sin(t * 5);
-      mCtx.beginPath();
-      mCtx.ellipse(hz.x + hz.w / 2, groundY + 1, hz.w / 2, 7, 0, 0, Math.PI * 2);
-      mCtx.fill();
-      mCtx.globalAlpha = 1;
-    }
-
-    // Collectible molecules
-    for (const m of marioMols) {
-      if (m.taken) continue;
-      const my = m.y + Math.sin(t * 4 + m.x * 0.05) * 4;
-      mCtx.strokeStyle = "#67e8f9";
-      mCtx.fillStyle = "#fde047";
-      mCtx.lineWidth = 2;
-      mCtx.beginPath();
-      for (let k = 0; k < 6; k++) {
-        const a = (k / 6) * Math.PI * 2 + t * 1.4;
-        const px = m.x + Math.cos(a) * 9;
-        const py = my + Math.sin(a) * 9;
-        if (k === 0) mCtx.moveTo(px, py); else mCtx.lineTo(px, py);
-      }
-      mCtx.closePath();
-      mCtx.stroke();
-      mCtx.beginPath(); mCtx.arc(m.x, my, 3.5, 0, Math.PI * 2); mCtx.fill();
-    }
-
-    // Christmas Goal Flagpole at end of world
-    const fx = 1320;
-    mCtx.fillStyle = "#cbd5e1";
-    mCtx.fillRect(fx, groundY - 125, 5, 125);
-    mCtx.fillStyle = "#10b981";
-    mCtx.beginPath();
-    mCtx.moveTo(fx + 5, groundY - 122);
-    mCtx.lineTo(fx + 44, groundY - 104);
-    mCtx.lineTo(fx + 5, groundY - 86);
-    mCtx.closePath();
-    mCtx.fill();
-    mCtx.fillStyle = "#fde047";
-    mCtx.beginPath(); mCtx.arc(fx + 2.5, groundY - 128, 7, 0, Math.PI * 2); mCtx.fill();
-
-    // Enemy Checkpoints
-    for (const en of marioEnemies) {
-      if (en.defeated) continue;
-      const er = en.isBoss ? 22 : 16;
-      const ey = en.y - er + Math.sin(t * 4.5 + en.x) * 3;
-      mCtx.fillStyle = en.color;
-      mCtx.strokeStyle = en.isBoss ? "#fde047" : "#fff";
-      mCtx.lineWidth = en.isBoss ? 2.5 : 1.5;
-      mCtx.beginPath(); mCtx.arc(en.x, ey, er, 0, Math.PI * 2); mCtx.fill(); mCtx.stroke();
-      // eyes
-      mCtx.fillStyle = "#0f172a";
-      mCtx.beginPath(); mCtx.arc(en.x - 5, ey - 3, 2.5, 0, Math.PI * 2); mCtx.fill();
-      mCtx.beginPath(); mCtx.arc(en.x + 4, ey - 3, 2.5, 0, Math.PI * 2); mCtx.fill();
-      // crown or santa hat
-      mCtx.font = en.isBoss ? "18px serif" : "13px serif";
-      mCtx.textAlign = "center";
-      mCtx.fillText(en.isBoss ? "👑" : "🎅", en.x, ey - er - 4);
-    }
-
-    // Player body (below HTML head overlay!)
-    const swing = Math.abs(player.vx) > 20 ? Math.sin(t * 16) * 6 : 0;
-    mCtx.strokeStyle = "#1e293b";
-    mCtx.lineWidth = 6;
-    mCtx.lineCap = "round";
-    mCtx.beginPath();
-    mCtx.moveTo(player.x - 4, player.y + 22); mCtx.lineTo(player.x - 4 - swing, player.y + 35);
-    mCtx.moveTo(player.x + 4, player.y + 22); mCtx.lineTo(player.x + 4 + swing, player.y + 35);
-    mCtx.stroke();
-    mCtx.fillStyle = "#f8fafc";
-    mCtx.strokeStyle = "#334155";
-    mCtx.lineWidth = 1.6;
-    mCtx.fillRect(player.x - 9, player.y + 8, 18, 17);
-    mCtx.strokeRect(player.x - 9, player.y + 8, 18, 17);
-    mCtx.fillStyle = "#dc2626";
-    mCtx.fillRect(player.x - 9, player.y + 18, 18, 4);
-
-    // Popups
-    for (let i = marioPopups.length - 1; i >= 0; i--) {
-      const pp = marioPopups[i];
-      pp.life += dt;
-      mCtx.globalAlpha = Math.max(0, 1 - pp.life / 0.85);
-      mCtx.fillStyle = "#fef08a";
-      mCtx.font = "900 13px Nunito, sans-serif";
-      mCtx.textAlign = "center";
-      mCtx.fillText(pp.text, pp.x, pp.y - pp.life * 32);
-      mCtx.globalAlpha = 1;
-      if (pp.life >= 0.85) marioPopups.splice(i, 1);
-    }
-
+    mCtx.scale(mDpr * v.k, mDpr * v.k);
+    window.NATAL_DESENHO.desenha(mCtx, fase, cam, v.w, v.h, window.NATAL_FASES.TEMAS[stageIdx], STAGES[stageIdx], {
+      retrato: portrait(selectedAvatarId), retratoChefe: portrait(STAGES[stageIdx].bossAvatarId), pintaRetrato: drawPortrait,
+      particulas: fParts, textos: fTexts, parado: !marioActive
+    }, t);
     mCtx.restore();
-    mCtx.restore();
-
-    // Sync HTML cartoon head overlay right onto the running/jumping body!
-    const headScreenX = (player.x - camX) * scaleX;
-    const headScreenY = (player.y - 4) * scaleY;
-    marioHeroHead.style.left = `${headScreenX}px`;
-    marioHeroHead.style.top = `${headScreenY}px`;
   }
 
   /* -------------------------------------------------------------
@@ -1267,14 +1099,12 @@
 
     if (phase === "soldier1") {
       worldProgress[stageIdx] = Math.max(worldProgress[stageIdx], 1);
-      buildMarioWorld(false);
-      marioActive = true;
-      showScreen(marioScreen);
+      liberaGuarda("soldier1"); snapCam();
+      openFase();
     } else if (phase === "soldier2") {
       worldProgress[stageIdx] = Math.max(worldProgress[stageIdx], 2);
-      buildMarioWorld(false);
-      marioActive = true;
-      showScreen(marioScreen);
+      liberaGuarda("soldier2"); snapCam();
+      openFase();
     } else if (bossRound === 0) {
       bossRound = 1;
       loadEncounter();
@@ -1768,8 +1598,8 @@
     }
     bgCtx.restore();
 
-    // Mario 2D Platformer Loop
-    if (marioScreen.classList.contains("active") && marioActive) {
+    // Fase de plataforma
+    if (marioScreen.classList.contains("active")) {
       updateAndDrawMario(dt, tAccum);
     }
 
@@ -1909,4 +1739,7 @@
   }
 
   requestAnimationFrame(tick);
+
+  // Só para os testes (game.html?teste=1): deixa o robô enxergar o estado, sem mudar nada
+  if (params.get("teste") === "1") window.NATAL_ESPIAO = { get fase() { return fase; }, get ativa() { return marioActive; }, get vidas() { return hearts; } };
 })();
