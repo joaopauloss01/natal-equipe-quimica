@@ -74,38 +74,60 @@
         </div>
       </div>
 
-      <!-- 2D Battle Arena -->
-      <div class="arena-wrap">
-        <canvas id="battleCanvas" aria-label="Arena de batalha 2D"></canvas>
+      <!-- 2D Street Fighter Battle Arena -->
+      <div class="arena-wrap" id="arenaWrap">
+        <canvas id="battleCanvas" aria-label="Arena de batalha 2D estilo Street Fighter"></canvas>
 
+        <!-- Anime speed-lines flash for Super Specials -->
+        <div id="superFlash" class="super-flash" aria-hidden="true"></div>
+
+        <!-- Classic Street Fighter Top Life Bars + VS + Super Gauge -->
         <div class="arena-hud">
-          <div class="hp-box">
-            <div class="hp-label">
-              <span>HERÓI</span>
-              <span id="heroHpText">5/5</span>
+          <div class="fighter-hud left">
+            <div class="hp-box arcade">
+              <div class="hp-label">
+                <span>P1 · HERÓI</span>
+                <span id="heroHpText">5/5</span>
+              </div>
+              <div class="hp-track arcade-track">
+                <div id="heroHpTrail" class="hp-trail" style="width: 100%"></div>
+                <div id="heroHpFill" class="hp-fill arcade-hero" style="width: 100%"></div>
+              </div>
             </div>
-            <div class="hp-track">
-              <div id="heroHpFill" class="hp-fill hero" style="width: 100%"></div>
+            <div class="super-meter" id="superMeter">
+              <span class="super-tag">⚡ SUPER</span>
+              <div class="super-track">
+                <div id="superFill" class="super-fill" style="width: 50%"></div>
+              </div>
+              <span id="superText" class="super-pct">50%</span>
             </div>
           </div>
 
-          <div class="hp-box" id="enemyHpBox">
-            <div class="hp-label" id="enemyHpLabel">
-              <span id="enemyTypeShort">SOLDADO</span>
-              <span id="enemyHpText">1/1</span>
-            </div>
-            <div class="hp-track">
-              <div id="enemyHpFill" class="hp-fill soldier" style="width: 100%"></div>
+          <div id="vsBadge" class="vs-badge" aria-hidden="true">VS</div>
+
+          <div class="fighter-hud right">
+            <div class="hp-box arcade" id="enemyHpBox">
+              <div class="hp-label enemy-label" id="enemyHpLabel">
+                <span id="enemyHpText">1/1</span>
+                <span id="enemyTypeShort">SOLDADO</span>
+              </div>
+              <div class="hp-track arcade-track mirrored">
+                <div id="enemyHpTrail" class="hp-trail" style="width: 100%"></div>
+                <div id="enemyHpFill" class="hp-fill arcade-soldier" style="width: 100%"></div>
+              </div>
             </div>
           </div>
         </div>
 
+        <!-- Player cartoon head anchored over canvas martial-arts body -->
         <div id="heroSprite" class="hero-sprite hero-idle">
           <div class="hero-ring">
             <img id="heroAvatarImg" src="assets/avatars/prof_9.jpg" alt="Seu personagem" />
           </div>
-          <div class="hero-shadow"></div>
         </div>
+
+        <!-- Arcade Callout Banner (FIGHT! / Move Name / SUPER COMBO! / K.O.!) -->
+        <div id="arcadeBanner" class="arcade-banner" aria-live="polite"></div>
 
         <div id="arenaStageTag" class="arena-stage-tag">Fase 1 · Química Orgânica</div>
       </div>
@@ -118,6 +140,11 @@
         </div>
         <h2 id="enemyName" class="enemy-name">Boneco de Neve Eletrofílico</h2>
         <p id="questText" class="quest-text"></p>
+
+        <!-- Interactive Super Special Activation Bar -->
+        <button id="superBtn" class="super-btn" type="button" style="display: none;">
+          ⚡ ATIVAR SUPER ESPECIAL! (Elimina 2 erradas + Ultra Golpe!)
+        </button>
 
         <!-- Multiple Choice Container -->
         <div id="optionsList" class="options-list"></div>
