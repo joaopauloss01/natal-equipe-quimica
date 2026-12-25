@@ -1134,9 +1134,9 @@
     cmdSpecial.classList.toggle("ready", superCharge >= 100 && !superArmed);
     cmdSpecial.disabled = locked || (superCharge < 100 && !superArmed);
     cmdSpecialSub.textContent = superArmed
-      ? "SUPER ARMADO!"
+      ? "Pronto para disparar"
       : superCharge >= 100
-        ? "PRONTO! Usar agora"
+        ? "Carregado! Toque para usar"
         : `Carregando (${superCharge}%)`;
 
     updateSuperButton();
@@ -1148,7 +1148,7 @@
       superBtn.style.display = "block";
       superBtn.disabled = true;
       superBtn.classList.add("armed");
-      superBtn.textContent = `🔥 ${STAGES[stageIdx].superName} ARMADO — Acerte para disparar!`;
+      superBtn.textContent = `🔥 ${STAGES[stageIdx].superName} Acerte para disparar!`;
       return;
     }
     if (superCharge >= 100 && !locked) {
@@ -1156,8 +1156,8 @@
       superBtn.disabled = false;
       superBtn.classList.remove("armed");
       superBtn.textContent = enc.type === "sequence"
-        ? "⚡ ATIVAR SUPER ESPECIAL! (Trava a 1ª etapa + Ultra Golpe!)"
-        : "⚡ ATIVAR SUPER ESPECIAL! (Elimina 2 erradas + Ultra Golpe!)";
+        ? "⚡ Usar o especial: mostra a 1ª etapa"
+        : "⚡ Usar o especial: elimina 2 erradas";
     } else {
       superBtn.style.display = "none";
       superBtn.classList.remove("armed");
@@ -1171,7 +1171,7 @@
     SFX.superCharge();
     triggerSuperFlash();
     setHeroPose("super", 1.1);
-    showBanner("SUPER CHARGE!", "super");
+    showBanner("ESPECIAL ATIVADO!", "super");
 
     // Ensure question panel is open immediately
     pokeMenu.style.display = "none";
@@ -1276,7 +1276,7 @@
 
     updateHud();
 
-    arenaStageTag.textContent = `Fase ${stageIdx + 1} · ${st.shortName}`;
+    arenaStageTag.textContent = `Mundo ${stageIdx + 1} · ${st.shortName}`;
     stageTopic.textContent = `${st.icon} ${st.topic}`;
     enemyName.textContent = isBoss ? st.boss.name : enc.name;
     const topico = REF.NOVO_TOPICO[`${P.trilha}:${stageIdx}:${chaveEncontro()}`];
@@ -1467,7 +1467,7 @@
         feedbackBox.className = "feedback-box visible ok";
         feedbackTitle.textContent = `💥 1º golpe acertado! Falta 1 golpe para o K.O.! (+${gained} pts)`;
         feedbackText.innerHTML = enc.explanation;
-        nextBtn.textContent = "🔥 Próximo Golpe no Chefe!";
+        nextBtn.textContent = querRetomada ? "Continuar" : "🔥 Continuar a luta";
       } else {
         // Final K.O. (Soldiers or Boss Round 2)
         enemyState = "dead";
@@ -1484,7 +1484,8 @@
           ? `🏆 K.O.! Chefe derrotado! (+${gained} pts)`
           : `✅ ${st.moveName} (+${gained} pts)`;
         feedbackText.innerHTML = enc.explanation;
-        nextBtn.textContent = isBossKO ? "🏆 Concluir Tema!" : "🏃 Voltar para a Fase 2D!";
+        // Com pergunta de reforço pela frente, o botão ainda não volta para o percurso
+        nextBtn.textContent = querRetomada ? "Continuar" : isBossKO ? "🏆 Concluir tema" : "Voltar ao jogo";
       }
     } else {
       currentAttemptMissed = true;
@@ -1518,7 +1519,7 @@
       if (enc.type === "sequence") {
         locked = true;
         feedbackBox.className = "feedback-box visible err";
-        feedbackTitle.textContent = "❌ Ordem incorreta — tente de novo!";
+        feedbackTitle.textContent = "❌ A ordem ainda não é essa. Tente de novo!";
         feedbackText.textContent = pista;
         nextBtn.textContent = "🔄 Reorganizar etapas";
       } else {
@@ -1583,7 +1584,7 @@
       }
       SAVE.salva(); updateHud();
       pula.remove();
-      const b = segue("Continuar", "btn-primary eq-segue");
+      const b = segue(phase === "boss" ? "Continuar" : "Voltar ao jogo", "btn-primary eq-segue");
       acaoChefe.appendChild(b);
       scrollQuestTo(b);
     });
@@ -1672,7 +1673,7 @@
   function openWorldClear() {
     SFX.victory();
     const st = STAGES[stageIdx];
-    wcTitle.textContent = `${st.icon} ${st.shortName} Concluída!`;
+    wcTitle.textContent = `${st.icon} Tema concluído: ${st.shortName}`;
     wcSub.textContent = modoMissao
       ? "O decantador voltou a funcionar: três metas atingidas e a ideia levada para uma nova vazão." + (ultimaVitoria.vale ? "" : " Nesta trilha, a estrela vem da batalha de perguntas.")
       : ultimaVitoria.vale

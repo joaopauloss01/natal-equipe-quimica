@@ -7,13 +7,13 @@
 
   <!-- Open Graph / WhatsApp Preview -->
   <meta property="og:type" content="website" />
-  <meta property="og:title" content="Missão Natal Químico — Desafio da Equipe! 🎄⚗️" />
-  <meta property="og:description" content="Aventura 2D estilo Mario + Pokémon RPG + Street Fighter com 8 temas e 32 desafios de Química e Eng. Química!" />
-  <meta property="og:image" content="assets/og-preview.jpg" />
+  <meta property="og:title" content="Missão Natal Químico: o desafio da equipe! 🎄⚗️" />
+  <meta property="og:description" content="Escolha seu bonequinho, vença os desafios de Química e acenda a árvore de Natal da equipe!" />
+  <meta property="og:image" content="https://joaopauloss01.github.io/natal-equipe-quimica/assets/og-preview.jpg" />
   <meta name="twitter:card" content="summary_large_image" />
-  <meta name="twitter:title" content="Missão Natal Químico — Desafio da Equipe! 🎄⚗️" />
-  <meta name="twitter:description" content="Escolha seu tema, jogue a fase 2D e derrote os chefes com poderes especiais!" />
-  <meta name="twitter:image" content="assets/og-preview.jpg" />
+  <meta name="twitter:title" content="Missão Natal Químico: o desafio da equipe! 🎄⚗️" />
+  <meta name="twitter:description" content="Escolha seu bonequinho, vença os desafios de Química e acenda a árvore de Natal da equipe!" />
+  <meta name="twitter:image" content="https://joaopauloss01.github.io/natal-equipe-quimica/assets/og-preview.jpg" />
   <meta name="theme-color" content="#050b1a" />
 
   <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -31,19 +31,19 @@
       <div class="title-badge">🎄 Edição Especial · Equipe de Química ⚗️</div>
       <h1 class="game-title gold-serif">Missão Natal Químico</h1>
       <p class="game-subtitle">
-        Aventura 2D com fase estilo <strong>Mario</strong>, batalha RPG <strong>Pokémon</strong> e golpes especiais <strong>Street Fighter</strong>!
+        Atravesse os mundos, vença os chefes e acenda a <strong>árvore de Natal</strong> da equipe!
       </p>
 
       <div class="picker-card">
-        <p class="picker-label">✨ Escolha seu professor(a) (sem nomes!) ✨</p>
+        <p class="picker-label">Escolha seu bonequinho (sem nomes!) ✨</p>
         <div class="avatar-grid" id="avatarPicker"></div>
       </div>
 
       <div class="title-meta">
-        <span class="meta-chip">🗺️ 8 Temas Livres</span>
-        <span class="meta-chip">🏃 Fase 2D</span>
+        <span class="meta-chip">🗺️ 8 mundos</span>
+        <span class="meta-chip">👑 8 chefes</span>
         <span class="meta-chip">🧪 2 trilhas, 64 desafios</span>
-        <span class="meta-chip">⚡ Super Combo</span>
+        <span class="meta-chip">⚡ Golpes especiais</span>
       </div>
 
       <div class="title-actions">
@@ -54,7 +54,7 @@
           <span>🗺️ Expedição</span><small id="goHubSub">oito mundos, com progresso salvo</small>
         </button>
         <a href="index.html" class="btn btn-ghost">
-          🎄 Voltar ao Cartão de Natal
+          🎄 Voltar ao cartão de Natal
         </a>
       </div>
     </div>
@@ -86,8 +86,8 @@
         </div>
       </div>
 
-      <h2 class="hub-title gold-serif">Escolha o Tema</h2>
-      <p class="hub-sub">Cada mundo evolui do <strong>Fácil → Médio → Chefe (2 golpes!)</strong>. Escolha qualquer disciplina para começar!</p>
+      <h2 class="hub-title gold-serif">Escolha o tema</h2>
+      <p class="hub-sub">Cada mundo tem <strong>dois soldados e um chefe</strong>, que só cai com dois golpes. Comece por onde quiser!</p>
 
       <div class="hub-trilhas" id="hubTrilhas" role="group" aria-label="Trilha de questões"></div>
       <div class="hub-grid" id="hubGrid"></div>
@@ -95,7 +95,7 @@
       <p id="hubAviso" class="hub-aviso" role="status"></p>
       <div class="hub-footer-actions">
         <button id="hubReiniciar" class="btn btn-ghost" type="button">🗑️ Reiniciar progresso</button>
-        <a href="index.html" class="btn btn-ghost">🎄 Voltar ao Cartão</a>
+        <a href="index.html" class="btn btn-ghost">🎄 Voltar ao cartão</a>
       </div>
     </div>
   </section>
@@ -118,7 +118,7 @@
       </div>
 
       <div class="mario-wrap" id="marioWrap">
-        <canvas id="marioCanvas" aria-label="Fase de plataforma 2D"></canvas>
+        <canvas id="marioCanvas" aria-label="Percurso do mundo"></canvas>
         <div id="marioCheckpointText" class="fase-tag">Soldados: 0/2</div>
         <div id="faseAviso" class="fase-aviso" role="status"></div>
         <div id="marioEncounterFlash" class="encounter-flash" aria-hidden="true">⚠️ BATALHA!</div>
@@ -189,7 +189,7 @@
 
         <!-- 2D Street Fighter Battle Arena -->
         <div class="arena-wrap" id="arenaWrap">
-          <canvas id="battleCanvas" aria-label="Arena de batalha 2D estilo Street Fighter"></canvas>
+          <canvas id="battleCanvas" aria-label="Arena da batalha"></canvas>
 
           <!-- Softened radial speed-lines flash so Boss stays visible! -->
           <div id="superFlash" class="super-flash" aria-hidden="true"></div>
@@ -199,7 +199,7 @@
             <div class="fighter-hud left">
               <div class="hp-box arcade">
                 <div class="hp-label">
-                  <span>P1 · HERÓI</span>
+                  <span>VOCÊ</span>
                   <span id="heroHpText">5/5</span>
                 </div>
                 <div class="hp-track arcade-track">
@@ -229,7 +229,7 @@
           <div id="arcadeBanner" class="arcade-banner" aria-live="polite"></div>
 
           <!-- Pé da arena: a carga do especial fica aqui para não cobrir o gorro do herói -->
-          <div id="arenaStageTag" class="arena-stage-tag">Fase 1 · Orgânica</div>
+          <div id="arenaStageTag" class="arena-stage-tag">Mundo 1 · Orgânica</div>
           <div class="super-meter" id="superMeter">
             <span class="super-tag">⚡ SUPER</span>
             <div class="super-track">
@@ -270,7 +270,7 @@
           </button>
           <button id="cmdRun" class="poke-btn run" type="button">
             <span>🗺️ TEMAS</span>
-            <small>Trocar matéria</small>
+            <small>Voltar ao mapa</small>
           </button>
         </div>
 
@@ -285,7 +285,7 @@
 
           <!-- Interactive Super Special Activation Bar -->
           <button id="superBtn" class="super-btn" type="button" style="display: none;">
-            ⚡ ATIVAR SUPER ESPECIAL! (Elimina 2 erradas + Ultra Golpe!)
+            ⚡ Usar o especial: elimina 2 erradas
           </button>
 
           <!-- Multiple Choice Container -->
@@ -293,7 +293,7 @@
 
           <!-- Sequence Puzzle Container -->
           <div id="seqArea" style="display: none;">
-            <p class="seq-hint">Toque nas etapas abaixo na ordem correta (toque em um slot preenchido para remover):</p>
+            <p class="seq-hint">Toque nas etapas na ordem certa. Para tirar uma da lista, toque nela.</p>
             <div id="seqSlots" class="seq-slots"></div>
             <div id="seqPool" class="seq-pool"></div>
             <div class="seq-actions">
@@ -356,14 +356,14 @@
 
         <div class="victory-actions">
           <button id="shareWhatsappBtn" class="btn btn-primary" type="button">
-            📋 Copiar resultado pro WhatsApp
+            📋 Copiar para o WhatsApp
           </button>
           <div id="copyToast" class="copy-toast"></div>
           <button id="victoryHubBtn" class="btn btn-gold" type="button">
             🗺️ Voltar ao Mapa de Temas
           </button>
           <a href="index.html" class="btn btn-ghost">
-            🎄 Voltar ao Cartão de Natal
+            🎄 Voltar ao cartão de Natal
           </a>
         </div>
       </div>
@@ -373,12 +373,12 @@
   <!-- ==================== WORLD CLEAR MODAL ==================== -->
   <div id="worldClearModal" class="modal" role="dialog" aria-modal="true" aria-hidden="true">
     <div class="modal-card">
-      <h2 class="modal-title gold-serif" id="wcTitle">Tema Concluído!</h2>
+      <h2 class="modal-title gold-serif" id="wcTitle">Tema concluído!</h2>
       <p class="modal-sub" id="wcSub">Você derrotou todos os desafios desta disciplina!</p>
       <div class="stats-row" style="margin-bottom: 14px;">
         <div class="stat-chip">
           <div id="wcXp" class="stat-val">+0</div>
-          <div class="stat-lbl">XP Ganho</div>
+          <div class="stat-lbl">XP ganho</div>
         </div>
         <div class="stat-chip">
           <div id="wcScore" class="stat-val">0</div>
@@ -391,10 +391,10 @@
       </div>
       <div id="wcAliado"></div>
       <div class="victory-actions">
-        <button id="wcHubBtn" class="btn btn-primary" type="button">🗺️ Escolher Outro Tema</button>
-        <button id="wcShareBtn" class="btn btn-gold" type="button">📋 Copiar resultado pro WhatsApp</button>
+        <button id="wcHubBtn" class="btn btn-primary" type="button">🗺️ Escolher outro tema</button>
+        <button id="wcShareBtn" class="btn btn-gold" type="button">📋 Copiar para o WhatsApp</button>
         <div id="wcCopyToast" class="copy-toast"></div>
-        <button id="wcReplayBtn" class="btn btn-ghost" type="button">🔄 Repetir este Tema</button>
+        <button id="wcReplayBtn" class="btn btn-ghost" type="button">🔄 Repetir este tema</button>
       </div>
     </div>
   </div>
@@ -465,9 +465,9 @@
         O frio do laboratório drenou seus corações! Recarregue sua energia e tente novamente esta batalha.
       </p>
       <button id="refillBtn" class="btn btn-crimson" type="button" style="width: 100%; margin-bottom: 10px;">
-        ❄️⚡ Recarregar 5 Corações
+        ❄️⚡ Recarregar 5 corações
       </button>
-      <button id="retryMapBtn" class="btn btn-ghost" type="button">🗺️ Escolher Outro Tema</button>
+      <button id="retryMapBtn" class="btn btn-ghost" type="button">🗺️ Escolher outro tema</button>
     </div>
   </div>
 
