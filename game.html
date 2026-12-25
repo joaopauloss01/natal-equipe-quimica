@@ -42,7 +42,7 @@
       <div class="title-meta">
         <span class="meta-chip">🗺️ 8 Temas Livres</span>
         <span class="meta-chip">🏃 Fase 2D</span>
-        <span class="meta-chip">🧪 32 Desafios</span>
+        <span class="meta-chip">🧪 2 trilhas, 64 desafios</span>
         <span class="meta-chip">⚡ Super Combo</span>
       </div>
 
@@ -77,6 +77,7 @@
       <h2 class="hub-title gold-serif">Escolha o Tema</h2>
       <p class="hub-sub">Cada mundo evolui do <strong>Fácil → Médio → Chefe (2 golpes!)</strong>. Escolha qualquer disciplina para começar!</p>
 
+      <div class="hub-trilhas" id="hubTrilhas" role="group" aria-label="Trilha de questões"></div>
       <div class="hub-grid" id="hubGrid"></div>
 
       <p id="hubAviso" class="hub-aviso" role="status"></p>
@@ -309,7 +310,7 @@
   <section id="victoryScreen" class="screen">
     <div class="container">
       <div class="victory-card">
-        <div class="title-badge">🏆 Campeão de Todos os 8 Temas!</div>
+        <div class="title-badge" id="victoryBadge">🏆 Trilha completa!</div>
         <div class="crown-avatar">
           <span class="crown-icon">👑</span>
           <img id="victoryAvatarImg" src="assets/avatars/prof_9.jpg" alt="Campeão de Natal" />
@@ -332,8 +333,9 @@
           </div>
         </div>
 
+        <p class="victory-msg" id="victoryMsg"></p>
+        <p class="bf-recorde" id="victoryConta"></p>
         <p class="victory-msg">
-          Parabéns por vencer todas as 32 questões e todos os 8 Chefes — de S<sub>N</sub>2 até Crank-Nicolson!
           Desejo um Natal iluminado, cheio de saúde, paz e ótimas reações em 2027 para toda a equipe top de Química!
         </p>
         <span class="victory-sign gold-serif">João Paulo</span>
@@ -444,6 +446,8 @@
   </div>
 
   <script src="js/questions.js"></script>
+  <script src="js/trilhas-natal.js"></script>
+  <script src="js/reforco.js"></script>
   <script src="js/plataforma.js"></script>
   <script src="js/fases.js"></script>
   <script src="js/plataforma-desenho.js"></script>

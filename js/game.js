@@ -1,7 +1,8 @@
 (() => {
   "use strict";
 
-  const STAGES = window.NATAL_STAGES || [];
+  const TRILHAS = window.NATAL_TRILHAS;
+  let STAGES = TRILHAS["1"].stages; // troca em defineTrilha
   const AVATAR_ORDER = [1, 4, 2, 6, 9, 5, 8, 3, 7];
 
   const params = new URLSearchParams(window.location.search);
@@ -19,6 +20,9 @@
   const TEC = PROF.TECNICAS;
   const EQ = window.NATAL_EQUIPAMENTOS;
   let selectedAvatarId = AVATAR_ORDER.includes(urlAvatar) ? urlAvatar : AVATAR_ORDER.includes(P.avatar) ? P.avatar : 9;
+  function defineTrilha(t) { P.trilha = TRILHAS[t] ? t : "1"; STAGES = TRILHAS[P.trilha].stages; }
+  defineTrilha(params.get("trilha") || P.trilha);
+  const REF = window.NATAL_REFORCO;
   const mundo = (i) => P.trilhas[P.trilha].mundos[i];
   const estrelas = () => P.trilhas[P.trilha].mundos.filter((m) => m.estrela).length;
   let att = null;
@@ -339,10 +343,13 @@
     if (campo === "inicial" && (r.ajuda || r.inicial)) return; // só a primeira vez conta como inicial
     r[campo] = true;
   }
-  function contaRespostas() {
-    const l = Object.entries(P.respostas).filter(([k]) => k.startsWith(P.trilha + ":") && /:(soldier\d|boss\d)$/.test(k)).map(([, r]) => r);
+  function contaRespostas(idx = null) {
+    const ini = idx === null ? P.trilha + ":" : `${P.trilha}:${idx}:`;
+    const l = Object.entries(P.respostas).filter(([k]) => k.startsWith(ini) && /:(soldier\d|boss\d)$/.test(k)).map(([, r]) => r);
     return { total: l.length, inicial: l.filter((r) => r.inicial).length, ajuda: l.filter((r) => r.ajuda).length, dominio: l.filter((r) => r.dominio).length };
   }
+  const plural = (n, um, varios) => `${n} ${n === 1 ? um : varios}`;
+  const resumoRespostas = (c) => (c.total ? `🎯 ${c.inicial} de primeira${c.ajuda ? ` · 🧪 ${c.ajuda} com ajuda` : ""}${c.dominio ? ` · 💪 ${c.dominio} ${c.dominio === 1 ? "dominada" : "dominadas"} na retomada` : ""}` : "");
   const chaveEncontro = () => (phase === "boss" ? "boss" + bossRound : phase);
 
   function shuffle(arr) {
@@ -435,6 +442,17 @@
     hubCleared.textContent = `${estrelas()}/${STAGES.length}`;
     hubXpFill.style.width = `${getXpPct()}%`;
 
+    hubTrilhas.innerHTML = "";
+    Object.entries(TRILHAS).forEach(([id, t]) => {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "trilha-btn" + (id === P.trilha ? " on" : "");
+      b.setAttribute("aria-pressed", id === P.trilha ? "true" : "false");
+      b.innerHTML = `<strong>${t.icone} ${t.nome}</strong><small>${t.resumo}</small><small class="trilha-n">⭐ ${P.trilhas[id].mundos.filter((m) => m.estrela).length}/${t.stages.length}</small>`;
+      b.addEventListener("click", () => { SFX.tap(); defineTrilha(id); SAVE.salva(); renderHub(); });
+      hubTrilhas.appendChild(b);
+    });
+
     hubGrid.innerHTML = "";
     STAGES.forEach((st, idx) => {
       const done = mundo(idx).estrela;
@@ -451,7 +469,7 @@
         </div>
         <div class="tc-name">${st.topic}</div>
         <div class="tc-world">${st.worldName}</div>
-        <div class="tc-arc"><span>🟢→🟡→👑</span><span>${temMissao(idx) ? "🎛️ missão" : "4 desafios"}</span></div>
+        <div class="tc-arc"><span>🟢→🟡→👑</span><span>${temMissao(idx) && valeEstrela(idx, true) ? "🎛️ missão" : "4 desafios"}</span></div>
       `;
       card.addEventListener("click", () => {
         SFX.tap();
@@ -481,7 +499,7 @@
   document.getElementById("reiniciaNao").addEventListener("click", () => { SFX.tap(); openModal(reiniciaModal, false); });
   document.getElementById("reiniciaSim").addEventListener("click", () => {
     const { trilha } = P;
-    P = SAVE.reinicia(); P.trilha = trilha; P.avatar = selectedAvatarId; SAVE.salva();
+    P = SAVE.reinicia(); defineTrilha(trilha); P.avatar = selectedAvatarId; SAVE.salva();
     att = null; openModal(reiniciaModal, false); renderHub();
   });
 
@@ -600,6 +618,8 @@
 
   /* Antes de entrar: o que há no mundo e, em Operações I, qual das duas missões jogar. */
   const temMissao = (idx) => STAGES[idx].id === 3;
+  // A estrela de Operações I: na trilha 1 vem do equipamento, na 2 vem das perguntas
+  const valeEstrela = (idx, missao) => !temMissao(idx) || missao === (P.trilha === "1");
   let modoMissao = false; // true = os encontros acontecem no decantador
   let briefIdx = 0;
   let briefMissao = true;
@@ -611,7 +631,7 @@
   function openBrief(idx) {
     briefIdx = idx;
     const t = mundo(idx).tentativa;
-    briefMissao = t ? t.modo === "missao" : temMissao(idx);
+    briefMissao = t ? t.modo === "missao" : temMissao(idx) && valeEstrela(idx, true);
     briefAliado = t ? t.aliado : P.aliado;
     renderBrief();
     openModal(briefModal);
@@ -620,15 +640,15 @@
     const st = STAGES[briefIdx];
     bfTitulo.textContent = `${st.icon} ${st.worldName}`;
     bfSub.textContent = briefMissao
-      ? "Regule o decantador: três metas do equipamento e uma previsão. A estrela vem do seu projeto."
+      ? "Regule o decantador: três metas do equipamento e uma previsão. O percurso traz as peças."
       : "Atravesse a fase, vença dois soldados e dê dois golpes no chefe.";
     bfModos.innerHTML = "";
     if (temMissao(briefIdx)) {
-      [[true, "🎛️ Missão do decantador", "vale a estrela"], [false, "⚔️ Batalha de perguntas", "Stokes e filtração, só treino"]].forEach(([m, t, d]) => {
+      [[true, "🎛️ Missão do decantador", "três metas e uma previsão"], [false, "⚔️ Batalha de perguntas", P.trilha === "1" ? "Stokes e filtração" : "do diâmetro à remoção"]].forEach(([m, t, d]) => {
         const b = document.createElement("button");
         b.type = "button";
         b.className = "bf-op" + (briefMissao === m ? " on" : "");
-        b.innerHTML = `<strong>${t}</strong><small>${d}</small>`;
+        b.innerHTML = `<strong>${t}</strong><small>${d} · ${valeEstrela(briefIdx, m) ? "⭐ vale a estrela" : "treino, sem estrela"}</small>`;
         b.addEventListener("click", () => { SFX.tap(); briefMissao = m; renderBrief(); });
         bfModos.appendChild(b);
       });
@@ -678,7 +698,7 @@
     };
   }
   // Recomeçar troca só a tentativa: a estrela e o recorde ficam
-  function enterWorld(idx, missao = temMissao(idx), zera = false) {
+  function enterWorld(idx, missao, zera = false) {
     stageIdx = idx;
     phase = "soldier1"; bossRound = 0;
     const t = mundo(idx).tentativa;
@@ -1062,7 +1082,7 @@
 
   function updateHud() {
     const st = STAGES[stageIdx];
-    hudStage.textContent = `${stageIdx + 1}/8`;
+    hudStage.textContent = `${stageIdx + 1}/${STAGES.length}`;
     hudLvl.textContent = `Nv.${getLevel()}`;
     hudHearts.textContent = "❤️".repeat(hearts) + "🖤".repeat(Math.max(0, MAX_HEARTS - hearts));
     hudScore.textContent = score;
@@ -1231,7 +1251,8 @@
     arenaStageTag.textContent = `Fase ${stageIdx + 1} · ${st.topic}`;
     stageTopic.textContent = `${st.icon} ${st.topic}`;
     enemyName.textContent = isBoss ? st.boss.name : enc.name;
-    questText.innerHTML = enc.question;
+    const topico = REF.NOVO_TOPICO[`${P.trilha}:${stageIdx}:${chaveEncontro()}`];
+    questText.innerHTML = (topico ? `<span class="novo-topico">📌 Outro tópico: ${topico}</span>` : "") + enc.question;
 
     // Enemy HP bar
     const maxHp = isBoss ? 2 : 1;
@@ -1262,7 +1283,7 @@
         b.className = "opt-btn";
         b.dataset.correct = opt.correct ? "true" : "false";
         b.innerHTML = `<span class="opt-key">${letters[i]}</span><span>${opt.text}</span>`;
-        b.addEventListener("click", () => handleChoice(opt.correct, b, enc));
+        b.addEventListener("click", () => handleChoice(opt, b, enc));
         optionsList.appendChild(b);
       });
     } else {
@@ -1347,10 +1368,13 @@
     const enc = getCurrentChallenge();
     const ok = seqSelected.every((poolIdx, pos) => seqPoolData[poolIdx].correctIndex === pos);
     renderSequenceUI(ok ? "ok" : "err");
-    resolveAnswer(ok, enc);
+    const fora = seqSelected.findIndex((poolIdx, pos) => seqPoolData[poolIdx].correctIndex !== pos);
+    resolveAnswer(ok, enc, ok ? "" : `${fora === 0 ? "" : fora === 1 ? "A 1ª etapa está certa. " : `As ${fora} primeiras etapas estão certas. `}${reforcoAtual().pistas[fora]}`);
   });
 
-  function handleChoice(isCorrect, btn, enc) {
+  const reforcoAtual = () => REF.REFORCO[`${P.trilha}:${stageIdx}:${chaveEncontro()}`];
+  function handleChoice(opt, btn, enc) {
+    const isCorrect = opt.correct;
     if (locked || counterLock) return;
     if (isCorrect) {
       btn.classList.add("correct");
@@ -1359,11 +1383,12 @@
     } else {
       btn.classList.add("wrong");
       btn.disabled = true;
-      resolveAnswer(false, enc);
+      resolveAnswer(false, enc, reforcoAtual().pistas[enc.options.filter((o) => !o.correct).indexOf(opt)]);
     }
   }
 
-  function resolveAnswer(isCorrect, enc) {
+  let querRetomada = false;
+  function resolveAnswer(isCorrect, enc, pista = "") {
     const st = STAGES[stageIdx];
     const isBoss = phase === "boss";
     const isBossKO = isBoss && bossRound === 1;
@@ -1375,6 +1400,7 @@
 
       const ajudado = currentAttemptMissed || hintHelped || usedSuper;
       anotaResposta(chaveEncontro(), ajudado ? "ajuda" : "inicial");
+      querRetomada = ajudado && !P.respostas[`${P.trilha}:${stageIdx}:${chaveEncontro()}`].dominio;
       combo++;
       if (!usedSuper) superCharge = Math.min(100, superCharge + 50);
 
@@ -1465,12 +1491,12 @@
         locked = true;
         feedbackBox.className = "feedback-box visible err";
         feedbackTitle.textContent = "❌ Ordem incorreta — tente de novo!";
-        feedbackText.innerHTML = "Use a 🧪 Dica se precisar! Clique abaixo para reorganizar.";
+        feedbackText.textContent = pista;
         nextBtn.textContent = "🔄 Reorganizar etapas";
       } else {
         feedbackBox.className = "feedback-box visible err";
         feedbackTitle.textContent = "❌ Quase! Escolha outra alternativa.";
-        feedbackText.innerHTML = "O inimigo contra-atacou, mas você ainda pode acertar!";
+        feedbackText.textContent = pista;
         nextBtn.textContent = "👍 Continuar tentando";
       }
     }
@@ -1495,14 +1521,50 @@
       return;
     }
 
-    if (phase !== "boss") {
-      avancaMundo();
-    } else if (bossRound === 0) {
-      openAcaoChefe();
-    } else {
-      worldDone();
-    }
+    if (querRetomada) { querRetomada = false; openRetomada(prossegue); return; }
+    prossegue();
   });
+  function prossegue() {
+    if (phase !== "boss") avancaMundo();
+    else if (bossRound === 0) openAcaoChefe();
+    else worldDone();
+  }
+
+  /* Depois de um acerto com ajuda: a mesma habilidade com outro valor.
+   * Acertar de primeira registra domínio. Não custa coração e dá para pular. */
+  function openRetomada(depois) {
+    const chave = chaveEncontro(), { retomada } = reforcoAtual(), enc = getCurrentChallenge();
+    pokeMenu.style.display = "none"; questionPanel.style.display = "none"; hintBox.style.display = "none"; chefeAviso.style.display = "none";
+    acaoChefe.style.display = "";
+    questCard.scrollTop = 0;
+    let vai = false;
+    const segue = (rotulo, classe) => {
+      const b = document.createElement("button");
+      b.type = "button"; b.className = "btn " + classe; b.textContent = rotulo;
+      b.addEventListener("click", () => { if (vai) return; vai = true; SFX.tap(); acaoChefe.style.display = "none"; depois(); });
+      return b;
+    };
+    const pula = segue("Seguir sem responder", "btn-ghost eq-pula");
+    EQ.perguntaCurta(acaoChefe, retomada, (r) => {
+      if (r === "erro") { SFX.bump(); return; }
+      SFX.coin();
+      if (r === "primeira") {
+        anotaResposta(chave, "dominio");
+        ganhaXp("retomada:" + chave, 20); gainCharge(20); score += 40;
+        spawnFloater("Domínio!", 0.3, 0.34, "#86efac");
+      }
+      SAVE.salva(); updateHud();
+      pula.remove();
+      const b = segue("Continuar", "btn-primary eq-segue");
+      acaoChefe.appendChild(b);
+      scrollQuestTo(b);
+    });
+    const topo = document.createElement("div");
+    topo.className = "ret-topo";
+    topo.innerHTML = `<strong>🔁 Mesma ideia, outro valor</strong>${P.trilha === "2" ? `<small>A questão era: ${enc.question}</small>` : ""}`;
+    acaoChefe.prepend(topo);
+    acaoChefe.appendChild(pula);
+  }
 
   /* A ação que o(a) professor(a) anunciou no turno anterior */
   function openAcaoChefe() {
@@ -1555,7 +1617,7 @@
   function worldDone() {
     if (!att) return; // segundo toque no mesmo botão
     // Em Operações I a estrela vem do equipamento; as perguntas são treino
-    const m = mundo(stageIdx), vale = !temMissao(stageIdx) || modoMissao;
+    const m = mundo(stageIdx), vale = valeEstrela(stageIdx, modoMissao);
     const dados = fase.dados.filter(Boolean).length, tempo = Math.round(fase.t);
     const r = m.recorde, melhor = score > r.pontos;
     m.recorde = { pontos: Math.max(r.pontos, score), dados: Math.max(r.dados, dados), tempo: att.atalho ? r.tempo : r.tempo ? Math.min(r.tempo, tempo) : tempo };
@@ -1575,14 +1637,15 @@
     const st = STAGES[stageIdx];
     wcTitle.textContent = `${st.icon} ${st.shortName} Concluída!`;
     wcSub.textContent = modoMissao
-      ? "O decantador voltou a funcionar: três metas atingidas e a ideia levada para uma nova vazão."
+      ? "O decantador voltou a funcionar: três metas atingidas e a ideia levada para uma nova vazão." + (ultimaVitoria.vale ? "" : " Nesta trilha, a estrela vem da batalha de perguntas.")
       : ultimaVitoria.vale
         ? `Você derrotou todos os desafios e deu K.O. em ${st.boss.name}!`
-        : "Treino concluído! A estrela deste mundo vem da missão do decantador.";
+        : "Treino concluído! Nesta trilha, a estrela deste mundo vem da missão do decantador.";
     wcXp.textContent = `+${ultimaVitoria.xp}`;
     const al = ultimaVitoria.novoAliado, k = al && TEC[PROF.PROFESSORES[al].tecnica];
     wcAliado.innerHTML = (al ? `<div class="bf-linha"><img src="${avatarSrc(al)}" alt=""><div><strong>Novo(a) aliado(a): ${k.icone} ${k.nome}</strong><small>${k.efeito}</small></div></div>` : "")
-      + `<p class="bf-recorde">📈 ${ultimaVitoria.dados}/3 dados do percurso${ultimaVitoria.melhor ? " · 🏅 novo recorde" : ""}</p>`;
+      + `<p class="bf-recorde">📈 ${ultimaVitoria.dados}/3 dados do percurso${ultimaVitoria.melhor ? " · 🏅 novo recorde" : ""}</p>`
+      + (modoMissao ? "" : `<p class="bf-recorde">${resumoRespostas(contaRespostas(stageIdx))}</p>`);
     wcScore.textContent = score;
     wcDone.textContent = `${estrelas()}/${STAGES.length}`;
     wcCopyToast.textContent = "";
@@ -1640,6 +1703,10 @@
     statScore.textContent = totalPontos;
     statAcc.textContent = `${acc}%`;
     statStages.textContent = `${estrelas()}/${STAGES.length}`;
+    const tr = TRILHAS[P.trilha], n = STAGES.length;
+    victoryBadge.textContent = `🏆 ${n} temas da trilha ${tr.nome}!`;
+    victoryMsg.innerHTML = `Você completou os ${n} temas e venceu ${plural(n, "chefe", "chefes")}, com ${plural(cont.total, "questão respondida", "questões respondidas")}${P.trilha === "1" ? " e a missão do decantador" : ""}: de ${tr.de} ${tr.ate}!`;
+    victoryConta.textContent = resumoRespostas(cont);
     copyToast.textContent = "";
     showScreen(victoryScreen);
     spawnVictoryFireworks();
@@ -1650,7 +1717,7 @@
     const cont = contaRespostas();
     const acc = cont.total ? Math.round((cont.inicial / cont.total) * 100) : 100;
     const msg = [
-      `🎄⚗️ Completei ${estrelas()}/${STAGES.length} temas na *Missão Natal Químico*!`,
+      `🎄⚗️ Completei ${estrelas()}/${STAGES.length} temas da trilha ${TRILHAS[P.trilha].nome} na *Missão Natal Químico*!`,
       `⭐ Pontuação: ${P.trilhas[P.trilha].mundos.reduce((a, m) => a + m.recorde.pontos, 0)} pts | Nível ${getLevel()}`,
       `🎯 Precisão de 1ª tentativa: ${acc}%`,
       "",
