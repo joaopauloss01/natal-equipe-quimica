@@ -222,6 +222,46 @@
       confere(!!$("#victoryArvore .cheia"), "árvore completa na vitória"); confere(!sobraLateral().length, "vitória cabe na largura " + sobraLateral().slice(0, 3));
       if (pausa === "vitoria") { $("#victoryArvore").scrollIntoView({ block: "center" }); fim("vitória"); }
     },
+    /* Os nove bonecos, como jogador e como chefe, em cada pose: batalha e percurso */
+    async bonecos() {
+      const so = (p.get("ids") || "1,2,3,4,5,6,7,8,9").split(",").map(Number), par = (i) => so[(so.indexOf(i) + 1) % so.length];
+      const quais = pausa === "percurso" ? [] : [["idle", "idle"], ["hadouken", "hurt"], ["hurt", "attack"], ["idle", "dead"]];
+      await inicia(); await kit.entra(0, true); await espera(300);
+      const E = win.NATAL_ESPIAO, col = quais.length + 1, folha = document.createElement("canvas"), x = folha.getContext("2d");
+      const tira = async (cv, n, k, corte) => {
+        await new Promise((r) => win.requestAnimationFrame(() => win.requestAnimationFrame(r)));
+        const [sx, sy, sw, sh] = corte ? corte(cv) : [0, 0, cv.width, cv.height];
+        const w = 250, h = Math.round(w * sh / sw);
+        if (!folha.width || folha.width !== col * w) { folha.width = col * w; folha.height = so.length * Math.round(w * 0.56); }
+        x.drawImage(cv, sx, sy, sw, sh, k * w, n * Math.round(w * 0.56), w, h);
+      };
+      const g = E.fase.mapa.guardas[2];
+      for (let n = 0; n < so.length; n++) {
+        const i = so[n];
+        E.fase.guardas[0] = E.fase.guardas[1] = true; E.fase.j.x = g.x - 62; E.fase.j.y = g.y - 34; E.fase.j.vx = 0;
+        await ate(() => E.pose(i, par(i)), 5000, "rosto " + i); await espera(n ? 700 : 1500);
+        confere(true, "rosto " + i + " carregou");
+        await tira($("#marioCanvas"), n, 0, (cv) => { const w = cv.width * 0.72; return [cv.width * 0.14, cv.height * 0.98 - w * 0.62, w, w * 0.56]; });
+      }
+      if (pausa === "quadro") { // três por linha, só a batalha
+        toca($("#skipToBattleBtn")); await ate(() => visivel($("#pokeMenu")), 6000, "batalha"); await espera(2500);
+        const cv = $("#battleCanvas"), w = 400, h = Math.round(w * cv.height / cv.width);
+        folha.width = 3 * w; folha.height = Math.ceil(so.length / 3) * h;
+        for (let n = 0; n < so.length; n++) {
+          E.pose(so[n], par(so[n]), "idle", "idle"); await espera(120);
+          x.drawImage(cv, (n % 3) * w, Math.floor(n / 3) * h, w, h);
+        }
+      } else if (quais.length) {
+        toca($("#skipToBattleBtn")); await ate(() => visivel($("#pokeMenu")), 6000, "batalha"); await espera(500);
+        for (let n = 0; n < so.length; n++) for (let k = 0; k < quais.length; k++) {
+          E.pose(so[n], par(so[n]), ...quais[k]); await espera(60);
+          await tira($("#battleCanvas"), n, k + 1);
+        }
+      }
+      folha.style.cssText = "display:block;width:100%"; quadro.style.display = "none";
+      document.body.prepend(folha);
+      if (pausa) fim("bonecos");
+    },
     /* O cartão: caminho normal, acesso direto e os dois modos */
     async cartao() {
       await inicia("", progressoDe(3), "index.html"); await espera(900);

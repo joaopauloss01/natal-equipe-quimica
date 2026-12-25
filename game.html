@@ -207,13 +207,6 @@
                   <div id="heroHpFill" class="hp-fill arcade-hero" style="width: 100%"></div>
                 </div>
               </div>
-              <div class="super-meter" id="superMeter">
-                <span class="super-tag">⚡ SUPER</span>
-                <div class="super-track">
-                  <div id="superFill" class="super-fill" style="width: 50%"></div>
-                </div>
-                <span id="superText" class="super-pct">50%</span>
-              </div>
             </div>
 
             <div id="vsBadge" class="vs-badge" aria-hidden="true">VS</div>
@@ -235,7 +228,15 @@
           <!-- Arcade Callout Banner -->
           <div id="arcadeBanner" class="arcade-banner" aria-live="polite"></div>
 
-          <div id="arenaStageTag" class="arena-stage-tag">Fase 1 · Química Orgânica</div>
+          <!-- Pé da arena: a carga do especial fica aqui para não cobrir o gorro do herói -->
+          <div id="arenaStageTag" class="arena-stage-tag">Fase 1 · Orgânica</div>
+          <div class="super-meter" id="superMeter">
+            <span class="super-tag">⚡ SUPER</span>
+            <div class="super-track">
+              <div id="superFill" class="super-fill" style="width: 50%"></div>
+            </div>
+            <span id="superText" class="super-pct">50%</span>
+          </div>
         </div>
       </div>
 
@@ -480,6 +481,7 @@
   <script src="js/estacoes.js"></script>
   <script src="js/professores.js"></script>
   <script src="js/progresso.js"></script>
+  <script src="js/rostos.js"></script>
   <script src="js/arvore.js"></script>
   <script src="js/game.js"></script>
 </body>

@@ -301,29 +301,9 @@
    * ------------------------------------------------------------- */
   function avatarSrc(id) { return `assets/avatars/prof_${id}.jpg`; }
 
-  // Retratos desenhados direto no canvas: cabeça e corpo usam a mesma transformação.
-  const portraits = new Map();
-  function portrait(id) {
-    if (!id) return null;
-    if (!portraits.has(id)) {
-      const img = new Image();
-      img.src = avatarSrc(id);
-      portraits.set(id, img);
-    }
-    const img = portraits.get(id);
-    // Só vale como retrato se carregou mesmo; senão o rosto padrão continua na tela.
-    return img.complete && img.naturalWidth > 0 ? img : null;
-  }
-  function drawPortrait(c, img, x, y, r, ring) {
-    const side = Math.min(img.naturalWidth, img.naturalHeight);
-    c.save();
-    c.beginPath(); c.arc(x, y, r, 0, Math.PI * 2); c.closePath();
-    c.save(); c.clip();
-    c.drawImage(img, (img.naturalWidth - side) / 2, 0, side, side, x - r, y - r, r * 2, r * 2);
-    c.restore();
-    c.strokeStyle = ring; c.lineWidth = Math.max(2, r * 0.11); c.stroke();
-    c.restore();
-  }
+  // Cabeças recortadas dos retratos (rostos.js); null enquanto a imagem não carrega
+  const ROSTOS = window.NATAL_ROSTOS;
+  const portrait = (id) => (id ? ROSTOS.rosto(id) : null);
 
   function getLevel() { return 1 + Math.floor(P.xp / 180); }
   function getXpPct() { return Math.round(((P.xp % 180) / 180) * 100); }
@@ -943,7 +923,7 @@
     mCtx.save();
     mCtx.scale(mDpr * v.k, mDpr * v.k);
     window.NATAL_DESENHO.desenha(mCtx, fase, cam, v.w, v.h, window.NATAL_FASES.TEMAS[stageIdx], STAGES[stageIdx], {
-      retrato: portrait(selectedAvatarId), retratoChefe: portrait(att.professor), pintaRetrato: drawPortrait,
+      retrato: portrait(selectedAvatarId), retratoChefe: portrait(att.professor),
       particulas: fParts, textos: fTexts, parado: !marioActive,
       temEstacao: !modoMissao, estacaoFeita: !!att.estacao, escudo: att.protegido
     }, t);
@@ -1296,7 +1276,7 @@
 
     updateHud();
 
-    arenaStageTag.textContent = `Fase ${stageIdx + 1} · ${st.topic}`;
+    arenaStageTag.textContent = `Fase ${stageIdx + 1} · ${st.shortName}`;
     stageTopic.textContent = `${st.icon} ${st.topic}`;
     enemyName.textContent = isBoss ? st.boss.name : enc.name;
     const topico = REF.NOVO_TOPICO[`${P.trilha}:${stageIdx}:${chaveEncontro()}`];
@@ -1882,7 +1862,8 @@
     const isBoss = phase === "boss";
     const k = fighterScale();
     const face = isBoss && att ? portrait(att.professor) : null;
-    const r = Math.min(aW * 0.085, (isBoss ? 30 : 25) * k);
+    // Com rosto, a figura do chefe é alta e estreita: pode crescer mais na largura
+    const r = face ? Math.min(aW * 0.115, 28.5 * k) : Math.min(aW * 0.085, (isBoss ? 30 : 25) * k);
     return { x: aW * 0.79, y: floorY() - r * 1.12, r, face, isBoss };
   }
   function enemyEdge() {
@@ -1998,12 +1979,12 @@
       c.beginPath(); c.ellipse(0, -48, 48, 60, 0, 0, Math.PI * 2); c.fill();
     }
 
-    // Fitas da faixa vermelha
+    // Cachecol ao vento, preso no pescoço
     c.strokeStyle = "#ef4444";
     c.lineWidth = 4;
     c.lineCap = "round";
     const wv = Math.sin(t * 9) * 4;
-    c.beginPath(); c.moveTo(-16, -76); c.quadraticCurveTo(-32, -78 + wv, -44, -70 - wv); c.stroke();
+    c.beginPath(); c.moveTo(-6, -46); c.quadraticCurveTo(-24, -52 + wv, -37, -43 - wv); c.stroke();
 
     // Pernas em guarda
     c.strokeStyle = "#1e293b";
@@ -2035,7 +2016,10 @@
 
     // Cabeça: mesma transformação do corpo
     const img = portrait(selectedAvatarId);
-    if (img) drawPortrait(c, img, 0, -70, 23, "#ffd86b");
+    if (img) {
+      const gira = { hadouken: 0.1, super: 0.08, hurt: -0.2 }[heroPose] || Math.sin(t * 3.4) * 0.025;
+      ROSTOS.cabeca(c, img, 0, -44, 58, { gira, cor: heroPose === "hurt" ? "#ef4444" : null, forca: 0.28 });
+    }
     else {
       c.fillStyle = "#fcd9b6"; c.strokeStyle = "#ffd86b"; c.lineWidth = 2.5;
       c.beginPath(); c.arc(0, -70, 21, 0, Math.PI * 2); c.fill(); c.stroke();
@@ -2059,7 +2043,7 @@
       const e = k * k * (3 - 2 * k);
       rot = e * 1.42;
       ex -= e * r * (face ? 0.9 : 0.2);
-      ey += e * r * 0.16 - Math.sin(k * Math.PI) * r * 0.5;
+      ey += e * r * (face ? 0.4 : 0.16) - Math.sin(k * Math.PI) * r * 0.5;
     } else if (enemyState === "hurt") {
       ex += Math.sin(t * 45) * 6;
       rot = 0.12;
@@ -2082,27 +2066,35 @@
       c.beginPath(); c.arc(0, 0, r * 2.0, 0, Math.PI * 2); c.fill();
     }
 
-    // Corpo
-    c.fillStyle = enemyState === "hurt" ? "#ffffff" : enc.bodyColor;
-    c.strokeStyle = isBoss ? "#ffd86b" : "rgba(255,255,255,0.65)";
-    c.lineWidth = isBoss ? 3 : 2;
-    c.beginPath(); c.arc(0, r * 0.1, r, 0, Math.PI * 2); c.fill(); c.stroke();
-
-    // Cachecol
-    c.fillStyle = enc.accent;
-    c.fillRect(-r * 0.72, r * 0.4, r * 1.44, r * 0.25);
-
-    // Luvas
-    const gp = down ? r * 0.7 : Math.sin(t * 7) * 2.5;
-    c.fillStyle = isBoss ? "#f59e0b" : "#38bdf8";
-    c.beginPath(); c.arc(-r * 1.02, r * 0.1 + gp, r * 0.32, 0, Math.PI * 2); c.fill();
-
     if (face) {
-      const hr = r * 0.92;
-      drawPortrait(c, face, 0, -r * 1.18, hr, enemyState === "hurt" ? "#ffffff" : "#fde047");
-      if (down) { c.globalAlpha = 0.3; c.fillStyle = "#1e293b"; c.beginPath(); c.arc(0, -r * 1.18, hr, 0, Math.PI * 2); c.fill(); c.globalAlpha = 1; }
-      drawCrown(c, 0, -r * 1.18 - hr * 0.86, hr * 0.62);
+      // Chefe com o rosto do(a) professor(a): corpo inteiro, pescoço em -0,43 r
+      c.save();
+      c.translate(0, r * 1.12);
+      ROSTOS.corpoChefe(c, r * 1.55, { cor: enemyState === "hurt" ? "#ffffff" : enc.bodyColor, faixa: enc.accent, t, golpe: enemyState === "attack", caido: down });
+      c.restore();
+      const gira = down ? 0.12 : { hurt: 0.16, attack: -0.12 }[enemyState] || Math.sin(t * 2.8) * 0.03;
+      c.save();
+      c.translate(0, -r * 0.38);
+      c.rotate(gira);
+      ROSTOS.cabeca(c, face, 0, 0, r * 1.75, { cor: down ? "#1e293b" : enemyState === "hurt" ? "#ffffff" : null, forca: down ? 0.3 : 0.5 });
+      drawCrown(c, 0, -r * 1.62, r * 0.42);
+      c.restore();
     } else {
+      // Corpo redondo dos ajudantes (e do chefe, se o rosto não carregar)
+      c.fillStyle = enemyState === "hurt" ? "#ffffff" : enc.bodyColor;
+      c.strokeStyle = isBoss ? "#ffd86b" : "rgba(255,255,255,0.65)";
+      c.lineWidth = isBoss ? 3 : 2;
+      c.beginPath(); c.arc(0, r * 0.1, r, 0, Math.PI * 2); c.fill(); c.stroke();
+
+      // Cachecol
+      c.fillStyle = enc.accent;
+      c.fillRect(-r * 0.72, r * 0.4, r * 1.44, r * 0.25);
+
+      // Luvas
+      const gp = down ? r * 0.7 : Math.sin(t * 7) * 2.5;
+      c.fillStyle = isBoss ? "#f59e0b" : "#38bdf8";
+      c.beginPath(); c.arc(-r * 1.02, r * 0.1 + gp, r * 0.32, 0, Math.PI * 2); c.fill();
+
       const eyes = [-r * 0.3, r * 0.26];
       if (down) {
         c.strokeStyle = "#0f172a"; c.lineWidth = Math.max(2, r * 0.09); c.lineCap = "round";
@@ -2331,5 +2323,11 @@
   requestAnimationFrame(tick);
 
   // Só para os testes (game.html?teste=1): deixa o robô enxergar o estado, sem mudar nada
-  if (params.get("teste") === "1") window.NATAL_ESPIAO = { get fase() { return fase; }, get ativa() { return marioActive; }, get vidas() { return hearts; }, get att() { return att; }, get P() { return P; }, get carga() { return superCharge; }, set carga(v) { superCharge = v; }, get painel() { return painel; }, desafio: () => getCurrentChallenge() };
+  if (params.get("teste") === "1") window.NATAL_ESPIAO = { get fase() { return fase; }, get ativa() { return marioActive; }, get vidas() { return hearts; }, get att() { return att; }, get P() { return P; }, get carga() { return superCharge; }, set carga(v) { superCharge = v; }, get painel() { return painel; }, desafio: () => getCurrentChallenge(),
+    // Põe dois bonecos em pose, para olhar os nove de perto
+    pose(av, prof, h = "idle", e = "idle") {
+      selectedAvatarId = av; att.professor = prof; phase = "boss";
+      heroPose = h; heroPoseTimer = 99; enemyState = e; enemyStateTimer = e === "dead" ? 0 : 99;
+      return !!(portrait(av) && portrait(prof));
+    } };
 })();

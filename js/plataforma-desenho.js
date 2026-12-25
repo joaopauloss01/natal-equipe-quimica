@@ -228,7 +228,7 @@
     c.strokeStyle = "#f8fafc"; c.lineWidth = 4; c.beginPath(); const b = anda ? Math.sin(ciclo + 2) * 5 : 1; c.moveTo(6 * j.face, -17); c.lineTo(11 * j.face, j.chao ? -11 + b : -22); c.stroke();
     // Cabeça
     const img = op.retrato;
-    if (img) op.pintaRetrato(c, img, 0, -30, 13, "#ffd86b");
+    if (img) raiz.NATAL_ROSTOS.cabeca(c, img, 0, -18, 33, { gira: j.chao ? (anda ? j.face * 0.07 + Math.sin(ciclo) * 0.04 : 0) : j.face * -0.09 });
     else { c.fillStyle = "#fcd9b6"; c.strokeStyle = "#ffd86b"; c.lineWidth = 2; c.beginPath(); c.arc(0, -30, 12, 0, TAU); c.fill(); c.stroke(); c.fillStyle = "#dc2626"; c.beginPath(); c.arc(0, -33, 12, Math.PI, 0); c.fill(); }
     c.restore();
   }
@@ -237,13 +237,23 @@
     const chefe = g.key === "boss", cor = chefe ? st.boss : st[g.key], r = chefe ? 21 : 15;
     const y = g.y - r - 3 + Math.sin(t * 4 + g.x) * 2;
     if (chefe) { const a = c.createRadialGradient(g.x, y, r * 0.5, g.x, y, r * 2.4); a.addColorStop(0, "rgba(255,216,107,.5)"); a.addColorStop(1, "rgba(255,216,107,0)"); c.fillStyle = a; c.beginPath(); c.arc(g.x, y, r * 2.4, 0, TAU); c.fill(); }
+    const rosto = chefe && op.retratoChefe;
+    if (rosto) {
+      const s = Math.sin(t * 4 + g.x);
+      c.save();
+      c.translate(g.x, g.y);
+      raiz.NATAL_ROSTOS.corpoChefe(c, 31, { cor: cor.bodyColor, faixa: cor.accent, t });
+      raiz.NATAL_ROSTOS.cabeca(c, rosto, 0, -29 + s * 0.8, 36, { gira: s * 0.03 });
+      c.font = "15px serif"; c.textAlign = "center"; c.textBaseline = "alphabetic";
+      c.fillText("👑", 0, -61 + s * 0.8);
+      c.restore();
+      return;
+    }
     c.fillStyle = cor.bodyColor; c.strokeStyle = chefe ? "#fde047" : "#fff"; c.lineWidth = chefe ? 2.5 : 1.8; c.beginPath(); c.arc(g.x, y, r, 0, TAU); c.fill(); c.stroke();
     c.fillStyle = cor.accent; c.fillRect(g.x - r * 0.72, y + r * 0.35, r * 1.44, r * 0.26);
-    const img = chefe && op.retratoChefe;
-    if (img) op.pintaRetrato(c, img, g.x, y - r * 0.9, r * 0.95, "#fde047");
-    else { c.fillStyle = "#fff"; c.beginPath(); c.arc(g.x - r * 0.35, y - r * 0.12, r * 0.24, 0, TAU); c.arc(g.x + r * 0.15, y - r * 0.12, r * 0.24, 0, TAU); c.fill(); c.fillStyle = "#0f172a"; c.beginPath(); c.arc(g.x - r * 0.35, y - r * 0.12, r * 0.15, 0, TAU); c.arc(g.x + r * 0.15, y - r * 0.12, r * 0.15, 0, TAU); c.fill(); }
+    { c.fillStyle = "#fff"; c.beginPath(); c.arc(g.x - r * 0.35, y - r * 0.12, r * 0.24, 0, TAU); c.arc(g.x + r * 0.15, y - r * 0.12, r * 0.24, 0, TAU); c.fill(); c.fillStyle = "#0f172a"; c.beginPath(); c.arc(g.x - r * 0.35, y - r * 0.12, r * 0.15, 0, TAU); c.arc(g.x + r * 0.15, y - r * 0.12, r * 0.15, 0, TAU); c.fill(); }
     c.font = `${chefe ? 19 : 14}px serif`; c.textAlign = "center"; c.textBaseline = "alphabetic";
-    c.fillText(chefe ? "👑" : "🎅", g.x, y - r * (img ? 1.75 : 0.85));
+    c.fillText(chefe ? "👑" : "🎅", g.x, y - r * 0.85);
   }
 
   function balao(c, x, y, texto, tema) {

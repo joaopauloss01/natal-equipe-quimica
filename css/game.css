@@ -925,6 +925,13 @@ button.hud-pill {
 }
 
 .super-meter {
+  position: absolute;
+  left: 10px;
+  bottom: 5px;
+  width: 44%;
+  height: 18px;
+  z-index: 5;
+  pointer-events: none;
   display: flex;
   align-items: center;
   gap: 4px;
@@ -997,7 +1004,8 @@ button.hud-pill {
 }
 .arena-stage-tag {
   z-index: 4;
-  padding: 0 8px;
+  justify-content: flex-end;
+  padding: 0 12px 0 48%;
   background: rgba(5, 13, 30, 0.78);
   font-size: min(0.68rem, 12px);
   font-weight: 700;

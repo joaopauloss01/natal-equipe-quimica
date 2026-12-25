@@ -44,6 +44,7 @@ Endereços úteis: `game.html?avatar=ID` (1 a 9), `game.html?trilha=2`, `game.ht
 | Questões da trilha 1 / trilha 2 | `js/questions.js` / `js/trilhas-natal.js` |
 | Pistas por erro e retomadas | `js/reforco.js` |
 | Quem orienta cada disciplina, técnicas, mensagens | `js/professores.js` (`DISCIPLINAS` está vazio de propósito) |
+| Rostos dos bonequinhos no jogo | `assets/rostos/` e `js/rostos.js` (altura do queixo e do gorro de cada um) |
 | Percursos dos mundos | `js/fases.js` (física em `js/plataforma.js`, desenho em `js/plataforma-desenho.js`) |
 | Decantador e estações dos outros mundos | `js/equipamentos.js` e `js/estacoes.js` |
 | O que é salvo | `js/progresso.js` |
@@ -53,4 +54,4 @@ Endereços úteis: `game.html?avatar=ID` (1 a 9), `game.html?trilha=2`, `game.ht
 
 - `node testes/logica.js`: contas, acervo, equipamentos e progresso salvo.
 - `node testes/fases.js`: um robô prova que toda fase tem saída.
-- `testes/telas.html?cena=batalha&tamanhos=320x568,360x640,390x844,640x360`: joga sozinho em um celular simulado e confere cada tela. Precisa ser aberto por um servidor (`python3 -m http.server`). Cenas: `cartao`, `mapa`, `batalha`, `missao`, `fase`, `vitoria`.
+- `testes/telas.html?cena=batalha&tamanhos=320x568,360x640,390x844,640x360`: joga sozinho em um celular simulado e confere cada tela. Precisa ser aberto por um servidor (`python3 -m http.server`). Cenas: `cartao`, `mapa`, `batalha`, `missao`, `fase`, `vitoria`, `bonecos` (os nove personagens em cada pose).
