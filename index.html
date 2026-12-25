@@ -618,6 +618,23 @@
       animation: gameBtnPulse 2.2s ease-in-out infinite;
       transition: transform 0.18s ease;
     }
+    .surprise-game-btn.expedicao { margin-top: 10px; background: linear-gradient(135deg, #1e3a8a 0%, #0e7490 60%, #047857 100%); animation: none; }
+    .game-lead { margin: 18px 0 0; font-size: 0.95rem; font-weight: 700; color: #e0f2fe; }
+    .direct-btn {
+      pointer-events: auto;
+      margin-top: 8px;
+      min-height: 44px;
+      padding: 6px 16px;
+      border-radius: 999px;
+      border: 1.5px solid rgba(255, 216, 107, 0.7);
+      background: rgba(8, 20, 44, 0.72);
+      color: #fff7d6;
+      font: inherit;
+      font-size: 0.86rem;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    #introOverlay.hidden .direct-btn { pointer-events: none; }
     .surprise-game-btn::after {
       content: "";
       position: absolute;
@@ -666,6 +683,7 @@
   <div id="introOverlay">
     <h1 class="intro-name gold-serif">João Paulo</h1>
     <p class="intro-sub">deixou uma surpresa de Natal pra você 🎄</p>
+    <button id="directBtn" class="direct-btn" type="button">Ler a mensagem agora 💌</button>
   </div>
 
   <!-- Stage 0 Hotspot: Star -->
@@ -699,9 +717,14 @@
         </div>
       </div>
 
-      <a href="game.html" class="surprise-game-btn">
-        <span>🎁 Surpresa Especial: Jogar Missão Natal Químico! 🎮</span>
-        <span class="surprise-game-sub">8 fases de Química &amp; Eng. Química com os bonequinhos!</span>
+      <p class="game-lead">🎁 Tem jogo dentro do presente: <strong>Missão Natal Químico</strong></p>
+      <a href="game.html?modo=rapida" class="surprise-game-btn">
+        <span>⚡ Missão rápida</span>
+        <span class="surprise-game-sub">Um tema, 3 a 5 minutos</span>
+      </a>
+      <a href="game.html?modo=expedicao" class="surprise-game-btn expedicao">
+        <span>🗺️ Expedição</span>
+        <span class="surprise-game-sub" id="expedicaoSub">Oito mundos, com progresso salvo neste aparelho</span>
       </a>
 
       <div class="guess-badge">✨ Quem é quem? Toque nos bonequinhos! ✨</div>
@@ -815,6 +838,7 @@
       const introOverlay = document.getElementById("introOverlay");
       const starHotspot = document.getElementById("starHotspot");
       const giftHotspot = document.getElementById("giftHotspot");
+      const directBtn = document.getElementById("directBtn");
       const revealOverlay = document.getElementById("revealOverlay");
       const ornamentsGrid = document.getElementById("ornamentsGrid");
       const audioBtn = document.getElementById("audioBtn");
@@ -1284,6 +1308,23 @@
           });
         }, 720);
       }
+
+      // Acesso direto à mensagem, sem passar pela estrela e pelo presente
+      function openDirect() {
+        if (stage !== 0 || starFlying) return;
+        triggerStar();
+        window.clearTimeout(promptTimerId);
+        triggerGift();
+      }
+      directBtn.addEventListener("click", openDirect);
+      if (window.location.hash === "#mensagem") window.setTimeout(openDirect, 0);
+
+      // Progresso do jogo salvo neste aparelho (js/progresso.js); sem ele, fica o texto padrão
+      try {
+        const salvo = JSON.parse(window.localStorage.getItem("natal-quimico") || "null");
+        const luzes = Math.max(...Object.values(salvo.trilhas).map((t) => t.mundos.filter((m) => m.estrela).length));
+        if (luzes > 0) document.getElementById("expedicaoSub").textContent = `Continuar: ${luzes} de 8 luzes da árvore acesas`;
+      } catch { /* sem progresso ou sem armazenamento */ }
 
       function resetCard() {
         window.clearTimeout(promptTimerId);

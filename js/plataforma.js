@@ -2,7 +2,7 @@
  * Missão Natal Químico — Motor da fase de plataforma (sem DOM, sem canvas)
  *
  * Passo fixo de 1/120 s: a física é a mesma em qualquer celular e pode ser
- * testada fora do navegador (testes/logica.js prova que cada fase tem saída).
+ * testada fora do navegador (testes/fases.js prova que cada fase tem saída).
  * Unidades: 1 bloco = 20; y cresce para baixo; altura 0 = chão (y = 300).
  * ------------------------------------------------------------------- */
 (function (raiz) {

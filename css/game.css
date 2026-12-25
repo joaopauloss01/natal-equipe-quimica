@@ -277,6 +277,8 @@ html, body {
 }
 .hub-row {
   display: flex;
+  flex-wrap: wrap;
+  gap: 0 8px;
   justify-content: space-between;
   align-items: center;
   margin-bottom: 5px;
@@ -316,7 +318,7 @@ html, body {
 .hub-grid {
   width: 100%;
   display: grid;
-  grid-template-columns: repeat(2, 1fr);
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 10px;
 }
 .topic-card {
@@ -346,6 +348,7 @@ html, body {
 }
 .tc-top {
   display: flex;
+  flex-wrap: wrap;
   justify-content: space-between;
   align-items: center;
   margin-bottom: 6px;
@@ -550,11 +553,11 @@ html, body {
   .fase-top button { pointer-events: auto; }
   .mario-wrap { max-height: none; }
   .fase-tag { top: 42px; }
-  .fase-aviso { top: 44px; }
+  .fase-aviso { top: 44px; left: 44%; max-width: calc(100% - 290px); }
   .touch-controls { position: absolute; z-index: 6; left: 0; right: 0; bottom: 10px; padding: 0 12px; pointer-events: none; }
   .touch-controls .dpad-left, .touch-controls .jump-btn { pointer-events: auto; }
   .pad-btn { opacity: 0.78; }
-  #fasePoderes { position: absolute; z-index: 6; left: 50%; bottom: 10px; transform: translateX(-50%); width: min(46%, 330px); }
+  #fasePoderes { position: absolute; z-index: 6; top: 46px; right: 8px; width: 166px; flex-direction: column; gap: 5px; } /* no céu: embaixo cobriria o chão */
   .jump-btn { flex: none; width: 120px; }
 }
 
@@ -1343,3 +1346,23 @@ button.hud-pill {
 .ret-topo small { display: block; margin-top: 3px; color: #cbd5e1; font-size: 0.78rem; line-height: 1.35; }
 .eq-pula { width: 100%; margin-top: 10px; }
 .novo-topico { display: block; margin-bottom: 6px; color: #fde68a; font-size: 0.8rem; font-weight: 800; }
+
+/* Modos, árvore da equipe e mensagem */
+.modo-btn { flex-direction: column; gap: 1px; line-height: 1.2; }
+.modo-btn small { font-size: 0.76rem; font-weight: 700; opacity: 0.92; }
+.hub-arvore { width: 100%; display: grid; grid-template-columns: 104px minmax(0, 1fr); gap: 12px; align-items: center; padding: 8px 12px; margin-bottom: 12px; border-radius: 18px; background: var(--glass); border: 1px solid var(--glass-border); }
+.hub-arvore strong { color: #fde68a; font-size: 0.95rem; }
+.hub-arvore p { margin: 2px 0 0; font-size: 0.8rem; line-height: 1.35; color: #cbd5e1; font-weight: 600; }
+@media (max-width: 340px) { .hub-arvore { grid-template-columns: 84px minmax(0, 1fr); gap: 9px; } }
+.hub-arvore .btn { max-width: 100%; margin-top: 7px; padding: 7px 12px; min-height: 40px; font-size: 0.8rem; }
+.arvore { display: block; width: 100%; height: auto; }
+.arvore.cheia { filter: drop-shadow(0 0 14px rgba(253, 224, 71, 0.5)); }
+.arvore .luz { animation: pisca 2.4s ease-in-out infinite; }
+.arvore .luz:nth-of-type(2n) { animation-delay: -1.2s; }
+@keyframes pisca { 50% { opacity: 0.72; } }
+#victoryArvore { max-width: 300px; margin: 4px auto 12px; }
+.msg-card { text-align: center; }
+.msg-rosto { width: 104px; height: 104px; border-radius: 50%; object-fit: cover; object-position: center 22%; border: 3px solid #ffd86b; margin: 0 auto 10px; display: block; }
+.msg-texto { margin: 6px 0 12px; font-size: 1.02rem; line-height: 1.5; color: #fffbeb; font-weight: 600; }
+#mensagemModal { z-index: 85; }
+@media (prefers-reduced-motion: reduce) { .arvore .luz { animation: none; } }

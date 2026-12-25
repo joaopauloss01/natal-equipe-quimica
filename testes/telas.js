@@ -40,20 +40,26 @@
     const r = el.getBoundingClientRect();
     const x = r.left + r.width / 2, y = r.top + r.height / 2;
     if (x < 0 || y < 0 || x > W || y > H) return false;
-    const alvo = doc.elementFromPoint(x, y);
+    const alvo = doc.elementFromPoint(x, y); // null fora da tela
     return !!alvo && (alvo === el || el.contains(alvo));
   }
   function sobraLateral() {
     const ruins = [];
-    doc.querySelectorAll(".screen.active *").forEach((el) => {
+    doc.querySelectorAll(".screen.active *, .modal.open *").forEach((el) => {
       if (!visivel(el) || el.closest(".arcade-banner")) return;
       const r = el.getBoundingClientRect();
       if (r.width && (r.right > W + 1 || r.left < -1)) ruins.push(el.id || el.className || el.tagName);
     });
     return ruins;
   }
-  async function inicia(extra = "") {
-    await abre(`${base}game.html?avatar=9${extra}`);
+  /* Cada cena começa sem progresso, ou com o progresso que ela pedir */
+  async function inicia(extra = "", progresso = null, pagina = "game.html") {
+    await abre("about:blank"); // sai do jogo antes, porque ele salva ao fechar
+    try {
+      if (progresso) localStorage.setItem("natal-quimico", JSON.stringify(progresso));
+      else if (p.get("manter") !== "1") localStorage.removeItem("natal-quimico");
+    } catch { /* sem armazenamento */ }
+    await abre(pagina === "game.html" ? `${base}game.html?avatar=${p.get("avatar") || 9}&teste=1${extra}` : base + pagina);
     win = quadro.contentWindow; doc = quadro.contentDocument;
     doc.documentElement.style.fontSize = fonte + "%";
     // Celular não reserva largura para a barra de rolagem
@@ -74,10 +80,10 @@
     toca(doc.querySelectorAll(".topic-card")[mundo]); await espera(200);
     const comeca = $("#bfComecar");
     if (!comeca) return;
-    confere(!sobraLateral().length, `mundo ${mundo}: apresentação cabe na largura`);
+    confere(!sobraLateral().length, `mundo ${mundo}: apresentação cabe na largura ${sobraLateral().slice(0, 4)}`);
     const modos = doc.querySelectorAll("#bfModos .bf-op");
     if (modos.length) toca(modos[perguntas ? 1 : 0]);
-    if (pausa === "apresentacao") fim("apresentação");
+    if (pausa === "apresentacao") { await espera(200); fim("apresentação"); }
     comeca.scrollIntoView({ block: "center" }); await espera(60);
     confere(tocavel(comeca), `mundo ${mundo}: botão Começar alcançável`);
     toca(comeca); await espera(200);
@@ -127,12 +133,12 @@
       if (pausa === "m4") fim("previsão");
       await regula("A", 24); await testaEq("escapam"); await regula("A", 25); await testaEq("25 m²");
       toca($("#eqAvancar")); await ate(() => $("#worldClearModal.open"), 3000, "estrela");
-      confere(true, "estrela conquistada no equipamento");
+      confere(true, "estrela conquistada no equipamento"); await fechaMensagem();
     },
     /* Percurso de um ou mais mundos, só com toques: mundos=0,3,5 */
     async fase() {
       for (const mundo of (p.get("mundos") || "0").split(",").map(Number)) {
-        await inicia("&teste=1" + (p.get("extra") || ""));
+        await inicia(p.get("extra") || "");
         await kit.carregaRobo();
         await kit.entra(mundo, true); await espera(300);
         const w = $("#marioWrap").getBoundingClientRect(), pj = $("#padJump").getBoundingClientRect();
@@ -167,10 +173,123 @@
         }
         await rodada(fase);
       }
-      await ate(() => $("#worldClearModal.open"), 3000, "fim do mundo");
+      await ate(() => $("#worldClearModal.open") || $("#victoryScreen.active"), 3000, "fim do mundo");
       confere(true, "mundo concluído");
+      await fechaMensagem();
+      if (pausa === "resultado") fim("resultado do mundo");
+      const m = $("#worldClearModal.open");
+      if (m) { const b = $("#wcHubBtn"); b.scrollIntoView({ block: "nearest" }); await espera(80); confere(tocavel(b), "resultado: botão alcançável"); }
+    },
+    /* Tela de abertura, mapa, trilhas, especialização, progresso guardado */
+    async mapa() {
+      await inicia(p.get("extra") || "");
+      for (const id of ["goRapidaBtn", "goHubBtn"]) { const b = $("#" + id); b.scrollIntoView({ block: "center" }); await espera(80); confere(tocavel(b), "abertura: " + id); }
+      confere(!sobraLateral().length, "abertura cabe na largura " + sobraLateral().slice(0, 3));
+      if (pausa === "abertura") fim("abertura");
+      toca($("#goRapidaBtn")); await espera(250);
+      confere(visivel($("#bfOutro")) && $("#briefModal.open"), "missão rápida abre um tema direto");
+      const antes = $("#bfTitulo").textContent; toca($("#bfOutro")); await espera(100);
+      confere($("#bfTitulo").textContent !== antes, "sortear troca o tema");
+      if (pausa === "rapida") fim("rápida");
+      toca($("#bfFechar")); await espera(200);
+      confere(visivel($("#hubGrid")) && !sobraLateral().length, "mapa cabe na largura " + sobraLateral().slice(0, 3));
+      if (pausa === "mapa") fim("mapa");
+      const [t1, t2] = doc.querySelectorAll(".trilha-btn");
+      toca(t2); await espera(100); confere(doc.querySelectorAll(".trilha-btn")[1].classList.contains("on"), "seletor troca de trilha");
+      await inicia(p.get("extra") || "", progressoDe(5)); toca($("#goHubBtn")); await espera(300);
+      confere(/5 de 8/.test($("#hubLuzes").textContent), "árvore com 5 luzes depois de reabrir");
+      if (pausa === "mapa5") fim("mapa com 5 luzes");
+      toca($("#hubMensagem")); await espera(200); confere($("#mensagemModal.open") && $("#msgTexto").textContent.length > 40, "mensagem pode ser relida");
+      if (pausa === "mensagem") fim("mensagem");
+      toca($("#msgFechar"));
+      toca(doc.querySelectorAll(".topic-card")[6]); await espera(250);
+      if (pausa === "aliados") fim("aliados");
+      const c = $("#bfComecar"); c.scrollIntoView({ block: "center" }); await espera(80); confere(tocavel(c), "apresentação com aliados: Começar alcançável");
+      await inicia("", { ...progressoDe(1), especializacao: null, xp: 200 }); toca($("#goHubBtn")); await espera(300);
+      confere(!!$("#espModal.open"), "nível 2 oferece a especialização");
+      if (pausa === "especial") fim("especialização");
+    },
+    /* Último mundo: a árvore inteira acende */
+    async vitoria() {
+      const d = progressoDe(8); d.trilhas[1].mundos[0].estrela = false;
+      const guarda = inicia; const ex = p.get("extra") || "";
+      await guarda(ex, d); await kit.entra(0, true);
+      for (const f of ["soldado 1", "soldado 2", "chefe 1", "chefe 2"]) {
+        if (f !== "chefe 2") { toca($("#skipToBattleBtn")); await ate(() => visivel($("#pokeMenu")), 6000, f); await espera(200); }
+        await rodada(f);
+      }
+      await ate(() => $("#victoryScreen.active"), 3000, "vitória"); await espera(400);
+      confere(!!$("#victoryArvore .cheia"), "árvore completa na vitória"); confere(!sobraLateral().length, "vitória cabe na largura " + sobraLateral().slice(0, 3));
+      if (pausa === "vitoria") { $("#victoryArvore").scrollIntoView({ block: "center" }); fim("vitória"); }
+    },
+    /* O cartão: caminho normal, acesso direto e os dois modos */
+    async cartao() {
+      await inicia("", progressoDe(3), "index.html"); await espera(900);
+      if (pausa === "capa") fim("capa");
+      confere(tocavel($("#directBtn")) && tocavel($("#starHotspot")), "capa: estrela e mensagem direta alcançáveis");
+      toca($("#starHotspot")); await espera(2300); confere(tocavel($("#giftHotspot")), "presente aparece");
+      toca($("#giftHotspot")); await ate(() => $("#revealOverlay.visible"), 3000, "saudação"); await espera(700);
+      confere(true, "caminho original funciona");
+      if (pausa === "saudacao") fim("saudação");
+      const bs = [...doc.querySelectorAll(".surprise-game-btn")];
+      confere(bs.length === 2 && /modo=rapida/.test(bs[0].href) && /modo=expedicao/.test(bs[1].href), "dois modos no presente");
+      for (const b of bs) { b.scrollIntoView({ block: "center" }); await espera(80); confere(tocavel(b), "modo alcançável: " + b.textContent.trim().slice(0, 18)); }
+      if (pausa === "modos") fim("modos");
+      confere(/3 de 8/.test($("#expedicaoSub").textContent), "cartão mostra o progresso guardado");
+      const o = doc.querySelectorAll(".ornament-btn"); confere(o.length === 9, "nove bonequinhos"); o[3].click(); await espera(300);
+      confere(/avatar=6$/.test($("#modalPlayBtn").href), "bonequinho leva ao jogo com avatar");
+      await inicia("", null, "index.html"); await espera(500); toca($("#directBtn")); await ate(() => $("#revealOverlay.visible"), 3000, "mensagem direta");
+      confere(true, "mensagem direta em um toque");
     }
   };
+
+  // Progresso de mentira com n estrelas na trilha 1
+  function progressoDe(n) {
+    const m = (e) => ({ estrela: e, recorde: { pontos: e ? 700 : 0, dados: e ? 2 : 0, tempo: e ? 48 : 0 }, tentativa: null });
+    return { v: 1, avatar: 9, trilha: "1", xp: 220 * n, especializacao: "analise", aliados: [5, 8, 3, 7].slice(0, n), aliado: 5, respostas: {}, recompensas: {},
+      mensagem: { avatar: 9, feito: "⭐ Sua primeira estrela: Vale das Moléculas, com 3 de 4 questões de primeira e 2 dados de laboratório." },
+      trilhas: { 1: { mundos: Array.from({ length: 8 }, (_, i) => m(i < n)) }, 2: { mundos: Array.from({ length: 8 }, () => m(false)) } } };
+  }
+  async function fechaMensagem() {
+    await espera(150);
+    const m = $("#mensagemModal.open"); if (!m) return;
+    if (pausa === "primeira") fim("primeira estrela");
+    const b = $("#msgFechar"); b.scrollIntoView({ block: "nearest" }); await espera(60);
+    confere(tocavel(b), "primeira estrela libera a mensagem"); toca(b); await espera(150);
+  }
+  /* Resolve o equipamento da tela procurando um ajuste que atenda à meta */
+  async function resolveEquip() {
+    const pn = win.NATAL_ESPIAO.painel, svg = $("#eqSvg").getBoundingClientRect();
+    confere(svg.top >= 0 && svg.bottom <= H + 1, "equipamento inteiro na tela"); confere(!sobraLateral().length, "equipamento cabe na largura " + sobraLateral().slice(0, 3));
+    if (pausa === "estacao") fim("estação");
+    const vals = (c) => { const o = []; for (let v = c.min; v <= c.max + 1e-9; v += c.passo) o.push(+v.toFixed(4)); return o; };
+    const [a, b] = pn.et.controles; let sol = null;
+    for (const x of vals(a)) { for (const y of b ? vals(b) : [0]) { const e = { ...pn.s, [a.id]: x }; if (b) e[b.id] = y; if (pn.et.avalia(e, pn.op.ctx).ok) { sol = e; break; } } if (sol) break; }
+    await regula(a.id, sol[a.id]); if (b) await regula(b.id, sol[b.id]);
+    const t = $("#eqTestar"); t.scrollIntoView({ block: "nearest" }); await espera(80); confere(tocavel(t), "botão Testar alcançável"); toca(t); await espera(500);
+    confere(visivel($("#eqAvancar")), "meta do equipamento atingida"); toca($("#eqAvancar")); await espera(200);
+    if (visivel($("#eqPergunta"))) { await responde(true); toca($("#eqPergunta .eq-segue")); await espera(200); }
+  }
+  // Entre os dois golpes: a ação que o(a) professor(a) anunciou
+  async function acaoDoChefe() {
+    await espera(200);
+    if (visivel($("#equipScreen"))) { diz("      ação: " + $("#eqEtapa").textContent); await resolveEquip(); await ate(() => visivel($("#playScreen")), 3000, "volta à batalha"); await espera(200); return; }
+    for (let i = 0; i < 2 && visivel($("#acaoChefe")); i++) {
+      if (pausa === "acao") fim("ação do chefe");
+      if (!i) diz("      ação: " + $("#acaoChefe .mini-q").textContent.slice(0, 70));
+      confere(!sobraLateral().length, "ação do chefe cabe na largura " + sobraLateral().slice(0, 3));
+      if (!i) await responde(false);
+      await responde(true); const b = $("#acaoChefe .eq-segue"); b.scrollIntoView({ block: "center" }); await espera(80); confere(tocavel(b), "ação do chefe: seguir alcançável"); toca(b); await espera(200);
+    }
+  }
+  // Depois de um acerto com ajuda: a retomada com outro valor
+  async function retomada(fase) {
+    if (!$(".ret-topo") || !visivel($(".ret-topo"))) return;
+    if (pausa === fase + ":retomada") fim("retomada");
+    confere(!sobraLateral().length, `${fase}: retomada cabe na largura ${sobraLateral().slice(0, 3)}`);
+    await responde(true); const b = $("#acaoChefe .eq-segue"); b.scrollIntoView({ block: "center" }); await espera(80);
+    confere(tocavel(b), `${fase}: retomada respondida`); toca(b); await espera(300);
+  }
 
   /* Joga a fase de plataforma até o próximo guardião só com toques nos botões da tela. */
   async function jogaFase(robo, ate_, maxSeg = 60) {
@@ -249,6 +368,7 @@
         const perdeu = parseInt(antes, 10) - parseInt($("#heroHpText").textContent, 10);
         confere(perdeu === 1, `${fase}: dois toques seguidos no erro custam 1 coração (custaram ${perdeu})`);
         await espera(700);
+        for (let i = 0; i < 20 && !tocavel($("#feedbackTitle")); i++) await espera(60); // rolagem suave
         confere(tocavel($("#feedbackTitle")) && dentro(arena), `${fase}: explicação do erro à vista`);
         if (pausa === fase + ":erro") return fim("parado em " + pausa);
         toca($("#nextBtn")); await espera(300);
@@ -270,12 +390,14 @@
     $("#nextBtn").scrollIntoView({ block: "center" }); await espera(80);
     confere(tocavel($("#nextBtn")), `${fase}: botão de avanço alcançável`);
     toca($("#nextBtn")); await espera(500);
+    await retomada(fase);
+    if (fase === "chefe 1") await acaoDoChefe();
   }
 
   async function resolveOrdem() {
     const n = doc.querySelectorAll(".seq-slot").length;
     const travada = !!$(".seq-slot.locked-super");
-    const etapas = win.NATAL_STAGES.flatMap((s) => [s.soldier1, s.soldier2, ...s.boss.rounds]).find((q) => q.type === "sequence" && $("#questText").innerHTML.includes(q.question.slice(0, 40))).steps;
+    const etapas = win.NATAL_TRILHAS["1"].stages.flatMap((s) => [s.soldier1, s.soldier2, ...s.boss.rounds]).find((q) => q.type === "sequence" && $("#questText").innerHTML.includes(q.question.slice(0, 40))).steps;
     const limpa = (h) => { const d = doc.createElement("div"); d.innerHTML = h; return d.textContent; };
     for (let i = travada ? 1 : 0; i < n; i++) {
       const b = [...doc.querySelectorAll(".seq-item")].find((x) => x.textContent === limpa(etapas[i]));

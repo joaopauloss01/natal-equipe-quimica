@@ -47,8 +47,11 @@
       </div>
 
       <div class="title-actions">
-        <button id="goHubBtn" class="btn btn-primary" type="button">
-          🗺️ Escolher Tema &amp; Jogar!
+        <button id="goRapidaBtn" class="btn btn-gold modo-btn" type="button">
+          <span>⚡ Missão rápida</span><small>um tema, 3 a 5 minutos</small>
+        </button>
+        <button id="goHubBtn" class="btn btn-primary modo-btn" type="button">
+          <span>🗺️ Expedição</span><small id="goHubSub">oito mundos, com progresso salvo</small>
         </button>
         <a href="index.html" class="btn btn-ghost">
           🎄 Voltar ao Cartão de Natal
@@ -72,6 +75,15 @@
           </div>
         </div>
         <button id="hubBackTitleBtn" class="btn btn-ghost hub-mini-btn" type="button" title="Trocar bonequinho">👤</button>
+      </div>
+
+      <div class="hub-arvore">
+        <div id="hubArvore"></div>
+        <div>
+          <strong id="hubLuzes"></strong>
+          <p>Cada estrela acende uma luz da árvore da equipe.</p>
+          <button id="hubMensagem" class="btn btn-ghost" type="button">💌 Reler minha mensagem</button>
+        </div>
       </div>
 
       <h2 class="hub-title gold-serif">Escolha o Tema</h2>
@@ -313,8 +325,9 @@
         <div class="title-badge" id="victoryBadge">🏆 Trilha completa!</div>
         <div class="crown-avatar">
           <span class="crown-icon">👑</span>
-          <img id="victoryAvatarImg" src="assets/avatars/prof_9.jpg" alt="Campeão de Natal" />
+          <img id="victoryAvatarImg" src="assets/avatars/prof_9.jpg" alt="Seu bonequinho" />
         </div>
+        <div id="victoryArvore"></div>
         <h2 class="game-title gold-serif" style="margin-top: 4px;">Feliz Natal!</h2>
         <span id="victoryRank" class="rank-badge">Grão-Mestre da Engenharia Química</span>
 
@@ -395,12 +408,24 @@
       <div class="victory-actions">
         <button id="bfComecar" class="btn btn-primary" type="button">▶️ Começar</button>
         <button id="bfRecomecar" class="btn btn-ghost" type="button">🔄 Recomeçar esta tentativa</button>
+        <button id="bfOutro" class="btn btn-ghost" type="button">🎲 Sortear outro tema</button>
         <button id="bfFechar" class="btn btn-ghost" type="button">Escolher outro tema</button>
       </div>
     </div>
   </div>
 
   <!-- ==================== NÍVEL 2: ESPECIALIZAÇÃO ==================== -->
+  <div id="mensagemModal" class="modal" role="dialog" aria-modal="true" aria-hidden="true">
+    <div class="modal-card msg-card">
+      <img id="msgRosto" class="msg-rosto" alt="" />
+      <h2 class="modal-title gold-serif">Uma mensagem para você</h2>
+      <p id="msgTexto" class="msg-texto"></p>
+      <span class="victory-sign gold-serif">João Paulo</span>
+      <p id="msgFeito" class="bf-recorde"></p>
+      <button id="msgFechar" class="btn btn-primary" type="button">Guardar mensagem</button>
+    </div>
+  </div>
+
   <div id="espModal" class="modal" role="dialog" aria-modal="true" aria-hidden="true">
     <div class="modal-card">
       <h2 class="modal-title gold-serif">Nível 2!</h2>
@@ -455,6 +480,7 @@
   <script src="js/estacoes.js"></script>
   <script src="js/professores.js"></script>
   <script src="js/progresso.js"></script>
+  <script src="js/arvore.js"></script>
   <script src="js/game.js"></script>
 </body>
 </html>

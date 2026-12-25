@@ -435,6 +435,24 @@
   }
   buildAvatarPicker();
 
+  const arvore = () => window.NATAL_ARVORE.svg({
+    acesas: STAGES.map((_, i) => mundo(i).estrela), cores: STAGES.map((s) => s.color), rostos: AVATAR_ORDER.map(avatarSrc),
+    rotulo: `Árvore da equipe com ${estrelas()} de ${STAGES.length} luzes acesas`
+  });
+
+  /* Primeira estrela: a mensagem do bonequinho escolhido, com o que a pessoa fez.
+   * Fica guardada e pode ser relida no mapa. O texto é o do cartão. */
+  function openMensagem() {
+    const m = P.mensagem, prof = m && PROF.PROFESSORES[m.avatar];
+    if (!prof) return;
+    msgRosto.src = avatarSrc(m.avatar);
+    msgTexto.textContent = prof.mensagem;
+    msgFeito.textContent = m.feito || "";
+    openModal(mensagemModal);
+  }
+  msgFechar.addEventListener("click", () => { SFX.tap(); openModal(mensagemModal, false); });
+  hubMensagem.addEventListener("click", () => { SFX.tap(); openMensagem(); });
+
   function renderHub() {
     hubAvatarImg.src = avatarSrc(selectedAvatarId);
     hubLvlText.textContent = `Nv. ${getLevel()}`;
@@ -452,6 +470,11 @@
       b.addEventListener("click", () => { SFX.tap(); defineTrilha(id); SAVE.salva(); renderHub(); });
       hubTrilhas.appendChild(b);
     });
+
+    const acesas = estrelas();
+    hubArvore.innerHTML = arvore();
+    hubLuzes.textContent = acesas >= STAGES.length ? "Árvore toda acesa!" : `${acesas} de ${STAGES.length} luzes acesas`;
+    hubMensagem.style.display = P.mensagem ? "" : "none";
 
     hubGrid.innerHTML = "";
     STAGES.forEach((st, idx) => {
@@ -473,6 +496,7 @@
       `;
       card.addEventListener("click", () => {
         SFX.tap();
+        rapida = false;
         openBrief(idx);
       });
       hubGrid.appendChild(card);
@@ -503,11 +527,29 @@
     att = null; openModal(reiniciaModal, false); renderHub();
   });
 
+  /* Missão rápida: um tema já sorteado, direto para os detalhes.
+   * Expedição: o mapa com os oito mundos. O progresso é o mesmo. */
+  let rapida = false;
+  function sorteiaTema(menos = -1) {
+    const livres = STAGES.map((_, i) => i).filter((i) => i !== menos && !mundo(i).estrela);
+    const lista = livres.length ? livres : STAGES.map((_, i) => i).filter((i) => i !== menos);
+    return lista[Math.floor(Math.random() * lista.length)];
+  }
+  goRapidaBtn.addEventListener("click", () => { SFX.tap(); rapida = true; openBrief(sorteiaTema()); });
+  bfOutro.addEventListener("click", () => { SFX.tap(); openBrief(sorteiaTema(briefIdx)); });
   goHubBtn.addEventListener("click", () => {
     SFX.tap();
+    rapida = false;
     renderHub();
     showScreen(hubScreen);
   });
+  // O cartão já pergunta o modo: aqui o botão escolhido vem primeiro e em destaque
+  if (params.get("modo") === "expedicao") {
+    goRapidaBtn.before(goHubBtn);
+    goHubBtn.classList.replace("btn-primary", "btn-gold");
+    goRapidaBtn.classList.replace("btn-gold", "btn-ghost");
+  }
+  if (estrelas()) goHubSub.textContent = `continuar: ${estrelas()} de ${STAGES.length} luzes acesas`;
   hubBackTitleBtn.addEventListener("click", () => { SFX.tap(); showScreen(titleScreen); });
   victoryHubBtn.addEventListener("click", () => { SFX.tap(); renderHub(); showScreen(hubScreen); });
 
@@ -679,8 +721,13 @@
     const continua = !!t && (t.modo === "missao") === briefMissao;
     bfComecar.textContent = continua ? "▶️ Continuar de onde parei" : "▶️ Começar";
     bfRecomecar.style.display = continua ? "" : "none";
+    bfOutro.style.display = rapida ? "" : "none";
+    bfFechar.textContent = rapida ? "🗺️ Ver os oito temas" : "Escolher outro tema";
   }
-  bfFechar.addEventListener("click", () => { SFX.tap(); openModal(briefModal, false); });
+  bfFechar.addEventListener("click", () => {
+    SFX.tap(); openModal(briefModal, false);
+    if (rapida) { rapida = false; renderHub(); showScreen(hubScreen); }
+  });
   bfComecar.addEventListener("click", () => {
     SFX.tap();
     openModal(briefModal, false);
@@ -997,6 +1044,7 @@
       if (!p) return;
       const aqui = p.tec.onde === "qualquer" || p.tec.onde === ctx;
       if (ctx !== "fase" && !aqui) return; // fora do percurso, só mostra o que serve ali
+      if (ctx !== "fase" && p.chave === "mistura" && !P.aliados.some((id) => id !== att.aliado)) return; // sem ninguém para trocar
       const b = document.createElement("button");
       b.type = "button";
       b.className = "poder" + (p.usado ? " usado" : "") + (aqui ? "" : " fora");
@@ -1627,9 +1675,18 @@
     if (novoAliado) { P.aliados.push(novoAliado); P.aliado = novoAliado; }
     ultimaVitoria = { nova, vale, novoAliado, melhor, dados, xp: att.xp };
     m.tentativa = null;
+    const primeira = nova && !P.mensagem;
+    if (primeira) {
+      const c = contaRespostas(stageIdx), partes = [];
+      if (modoMissao) partes.push("três metas do decantador");
+      else if (c.total) partes.push(`${c.inicial} de ${plural(c.total, "questão", "questões")} de primeira`);
+      if (dados) partes.push(plural(dados, "dado de laboratório", "dados de laboratório"));
+      P.mensagem = { avatar: selectedAvatarId, feito: `⭐ Sua primeira estrela: ${STAGES[stageIdx].worldName}${partes.length ? `, com ${partes.join(" e ")}` : ""}.` };
+    }
     SAVE.salva();
     att = null;
     if (nova && estrelas() >= STAGES.length) showVictory(); else openWorldClear();
+    if (primeira) openMensagem(); // por cima do resultado
   }
 
   function openWorldClear() {
@@ -1698,6 +1755,7 @@
     else if (acc < 95) rank = "Professor(a) Padrão Ouro";
 
     victoryAvatarImg.src = avatarSrc(selectedAvatarId);
+    victoryArvore.innerHTML = arvore();
     victoryRank.textContent = `🏅 ${rank}`;
     const totalPontos = P.trilhas[P.trilha].mundos.reduce((a, m) => a + m.recorde.pontos, 0);
     statScore.textContent = totalPontos;
