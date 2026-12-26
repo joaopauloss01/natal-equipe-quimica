@@ -31,7 +31,9 @@ Um cartão interativo de Natal com um jogo 2D feito para celular, criado para ce
 
 Abra o `index.html` em qualquer navegador moderno, ou acesse a versão publicada:
 
-`https://joaopauloss01.github.io/natal-equipe-quimica/`
+`https://natal-equipe-quimica.pages.dev/`
+
+A publicação é automática: cada merge na `main` atualiza o site no Cloudflare Pages.
 
 Não há servidor, instalação nem dependência obrigatória. O progresso fica só no navegador de quem joga (`localStorage`); nada é enviado.
 
