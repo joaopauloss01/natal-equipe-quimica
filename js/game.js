@@ -49,6 +49,7 @@
   let heroPoseTimer = 0;
   let enemyState = "idle";
   let enemyStateTimer = 0;
+  let porUmFio = false; // levou o golpe, mas só cai depois da última pergunta
   let hitSparks = [];
   let projectiles = [];
   let superBeams = [];
@@ -1255,6 +1256,7 @@
     heroPoseTimer = 0;
     enemyState = "idle";
     enemyStateTimer = 0;
+    porUmFio = false;
 
     // Reset Pokémon command menu & hide hint/question until command tapped
     pokeMenu.style.display = "grid";
@@ -1415,6 +1417,25 @@
     }
   }
 
+  /* O inimigo só cai quando não falta mais nenhuma pergunta */
+  function derrubaInimigo(faixa) {
+    const boss = phase === "boss";
+    porUmFio = false;
+    enemyState = "dead";
+    enemyStateTimer = KO_FALL;
+    enemyHpFill.style.width = "0%";
+    enemyHpTrail.style.width = "0%";
+    enemyHpText.textContent = boss ? "0/2" : "0/1";
+    showBanner(faixa, boss ? "ko" : "");
+    if (boss) later(() => SFX.ko(), 260);
+  }
+  function nocaute() {
+    SFX.hadouken();
+    setHeroPose("hadouken", 0.62);
+    spawnProjectile("hero", STAGES[stageIdx].color, true);
+    derrubaInimigo(phase === "boss" ? "K.O.!" : "NOCAUTE!");
+  }
+
   let querRetomada = false;
   function resolveAnswer(isCorrect, enc, pista = "") {
     const st = STAGES[stageIdx];
@@ -1469,23 +1490,28 @@
         feedbackText.innerHTML = enc.explanation;
         nextBtn.textContent = querRetomada ? "Continuar" : "🔥 Continuar a luta";
       } else {
-        // Final K.O. (Soldiers or Boss Round 2)
-        enemyState = "dead";
-        enemyStateTimer = KO_FALL;
-        enemyHpFill.style.width = "0%";
-        enemyHpTrail.style.width = "0%";
-        enemyHpText.textContent = isBoss ? "0/2" : "0/1";
-        showBanner(isBossKO ? (usedSuper ? "SUPER COMBO K.O.!" : "K.O.!") : st.moveName, isBossKO ? "ko" : "");
-        if (isBossKO) later(() => SFX.ko(), 260);
+        // Último golpe do encontro. Se ainda vem a pergunta de reforço, ela é que derruba.
+        if (querRetomada) {
+          porUmFio = true;
+          enemyState = "hurt";
+          enemyStateTimer = 0.7;
+          enemyHpFill.style.width = "12%";
+          enemyHpTrail.style.width = "12%";
+          enemyHpText.textContent = "Quase!";
+          showBanner(usedSuper ? st.superName : isBossKO ? "QUASE K.O.!" : st.moveName, usedSuper ? "super" : "");
+        } else {
+          derrubaInimigo(isBossKO ? (usedSuper ? "SUPER COMBO K.O.!" : "K.O.!") : st.moveName);
+        }
         spawnFloater(usedSuper ? `ULTRA +${gained}` : `+${gained}`, 0.74, 0.34, usedSuper ? "#67e8f9" : "#fde047");
 
         feedbackBox.className = "feedback-box visible ok";
-        feedbackTitle.textContent = isBossKO
-          ? `🏆 K.O.! Chefe derrotado! (+${gained} pts)`
-          : `✅ ${st.moveName} (+${gained} pts)`;
+        feedbackTitle.textContent = querRetomada
+          ? `💥 Acertou! Balançou, mas segue de pé. (+${gained} pts)`
+          : isBossKO
+            ? `🏆 K.O.! Chefe derrotado! (+${gained} pts)`
+            : `✅ ${st.moveName} (+${gained} pts)`;
         feedbackText.innerHTML = enc.explanation;
-        // Com pergunta de reforço pela frente, o botão ainda não volta para o percurso
-        nextBtn.textContent = querRetomada ? "Continuar" : isBossKO ? "🏆 Concluir tema" : "Voltar ao jogo";
+        nextBtn.textContent = querRetomada ? "🔥 Derrubar de vez" : isBossKO ? "🏆 Concluir tema" : "Voltar ao jogo";
       }
     } else {
       currentAttemptMissed = true;
@@ -1560,8 +1586,10 @@
   }
 
   /* Depois de um acerto com ajuda: a mesma habilidade com outro valor.
-   * Acertar de primeira registra domínio. Não custa coração e dá para pular. */
+   * Acertar de primeira registra domínio. Não custa coração e dá para pular.
+   * No fim do encontro é ela que derruba: respondida ou pulada, o inimigo cai. */
   function openRetomada(depois) {
+    const final = porUmFio;
     const chave = chaveEncontro(), { retomada } = reforcoAtual(), enc = getCurrentChallenge();
     pokeMenu.style.display = "none"; questionPanel.style.display = "none"; hintBox.style.display = "none"; chefeAviso.style.display = "none";
     acaoChefe.style.display = "";
@@ -1573,7 +1601,19 @@
       b.addEventListener("click", () => { if (vai) return; vai = true; SFX.tap(); acaoChefe.style.display = "none"; depois(); });
       return b;
     };
-    const pula = segue("Seguir sem responder", "btn-ghost eq-pula");
+    const pula = !final ? segue("Seguir sem responder", "btn-ghost eq-pula") : document.createElement("button");
+    if (final) {
+      pula.type = "button"; pula.className = "btn btn-ghost eq-pula"; pula.textContent = "Seguir sem responder";
+      pula.addEventListener("click", () => {
+        if (vai) return;
+        vai = true;
+        SFX.tap();
+        acaoChefe.innerHTML = `<p class="mini-q ret-fim">${phase === "boss" ? "🏆 K.O.! Chefe derrotado!" : "✅ Soldado derrotado!"}</p>`;
+        nocaute();
+        // Tempo de ver a queda; quem abriu o mapa nesse meio-tempo fica no mapa
+        later(() => { if (!playScreen.classList.contains("active")) return; acaoChefe.style.display = "none"; depois(); }, 1500);
+      });
+    }
     EQ.perguntaCurta(acaoChefe, retomada, (r) => {
       if (r === "erro") { SFX.bump(); return; }
       SFX.coin();
@@ -1584,13 +1624,14 @@
       }
       SAVE.salva(); updateHud();
       pula.remove();
-      const b = segue(phase === "boss" ? "Continuar" : "Voltar ao jogo", "btn-primary eq-segue");
+      if (final) nocaute();
+      const b = segue(phase !== "boss" ? "Voltar ao jogo" : final ? "🏆 Concluir tema" : "Continuar", "btn-primary eq-segue");
       acaoChefe.appendChild(b);
       scrollQuestTo(b);
     });
     const topo = document.createElement("div");
     topo.className = "ret-topo";
-    topo.innerHTML = `<strong>🔁 Mesma ideia, outro valor</strong>${P.trilha === "2" ? `<small>A questão era: ${enc.question}</small>` : ""}`;
+    topo.innerHTML = `<strong>${final ? "🔥 Para derrubar: mesma ideia, outro valor" : "🔁 Mesma ideia, outro valor"}</strong>${P.trilha === "2" ? `<small>A questão era: ${enc.question}</small>` : ""}`;
     acaoChefe.prepend(topo);
     acaoChefe.appendChild(pula);
   }
@@ -2053,6 +2094,7 @@
       rot = -0.12;
     } else {
       ey += Math.sin(t * 5.6) * (isBoss ? 3 : 2.5);
+      if (porUmFio) rot = 0.1 + Math.sin(t * 3.2) * 0.08; // cambaleia, mas de pé
     }
 
     c.save();
@@ -2124,6 +2166,14 @@
       }
     }
     c.restore();
+
+    if (porUmFio) {
+      c.save();
+      c.font = `${Math.round(r * 0.62)}px serif`;
+      c.textAlign = "center"; c.textBaseline = "middle";
+      c.fillText("💦", ex + r * 1.35, ey - r * (face ? 1.25 : 0.75) + Math.sin(t * 5) * 2);
+      c.restore();
+    }
 
     // Estrelinhas de tontura sobre quem foi derrotado
     if (down && enemyStateTimer <= 0) {
@@ -2324,7 +2374,7 @@
   requestAnimationFrame(tick);
 
   // Só para os testes (game.html?teste=1): deixa o robô enxergar o estado, sem mudar nada
-  if (params.get("teste") === "1") window.NATAL_ESPIAO = { get fase() { return fase; }, get ativa() { return marioActive; }, get vidas() { return hearts; }, get att() { return att; }, get P() { return P; }, get carga() { return superCharge; }, set carga(v) { superCharge = v; }, get painel() { return painel; }, desafio: () => getCurrentChallenge(),
+  if (params.get("teste") === "1") window.NATAL_ESPIAO = { get fase() { return fase; }, get ativa() { return marioActive; }, get vidas() { return hearts; }, get att() { return att; }, get P() { return P; }, get carga() { return superCharge; }, set carga(v) { superCharge = v; if (playScreen.classList.contains("active")) updateHud(); }, get painel() { return painel; }, get inimigo() { return { estado: enemyState, porUmFio }; }, desafio: () => getCurrentChallenge(),
     // Põe dois bonecos em pose, para olhar os nove de perto
     pose(av, prof, h = "idle", e = "idle") {
       selectedAvatarId = av; att.professor = prof; phase = "boss";

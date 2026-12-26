@@ -54,4 +54,4 @@ Endereços úteis: `game.html?avatar=ID` (1 a 9), `game.html?trilha=2`, `game.ht
 
 - `node testes/logica.js`: contas, acervo, equipamentos e progresso salvo.
 - `node testes/fases.js`: um robô prova que toda fase tem saída.
-- `testes/telas.html?cena=batalha&tamanhos=320x568,360x640,390x844,640x360`: joga sozinho em um celular simulado e confere cada tela. Precisa ser aberto por um servidor (`python3 -m http.server`). Cenas: `cartao`, `mapa`, `batalha`, `missao`, `fase`, `vitoria`, `bonecos` (os nove personagens em cada pose).
+- `testes/telas.html?cena=batalha&tamanhos=320x568,360x640,390x844,640x360`: joga sozinho em um celular simulado e confere cada tela. Precisa ser aberto por um servidor (`python3 -m http.server`). Cenas: `cartao`, `mapa`, `batalha`, `missao`, `fase`, `vitoria`, `bonecos` (os nove personagens em cada pose), `golpes` (o inimigo só cai depois da última pergunta).
