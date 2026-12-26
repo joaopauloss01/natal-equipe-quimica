@@ -222,6 +222,65 @@
       confere(!!$("#victoryArvore .cheia"), "árvore completa na vitória"); confere(!sobraLateral().length, "vitória cabe na largura " + sobraLateral().slice(0, 3));
       if (pausa === "vitoria") { $("#victoryArvore").scrollIntoView({ block: "center" }); fim("vitória"); }
     },
+    /* Fim de cada encontro: enquanto houver pergunta, o inimigo fica de pé; depois, cai */
+    async golpes() {
+      const roteiros = [
+        [["direto"], ["direto"], ["direto"], ["direto"]],
+        [["erro", "responde"], ["dica", "pula"], ["erro", "pula"], ["especial", "responde"]],
+        [["especial", "pula"], ["dica", "erra"], ["especial", "responde"], ["erro", "pula"]],
+        [["dica", "responde"], ["especial", "erra"], ["dica", "erra"], ["dica", "erra"]]
+      ];
+      const nomes = ["soldado 1", "soldado 2", "chefe 1", "chefe 2"];
+      for (let r = 0; r < roteiros.length; r++) {
+        if (p.get("roteiro") && +p.get("roteiro") !== r) continue;
+        await inicia(p.get("extra") || ""); await kit.entra(+(p.get("mundo") || 0), true);
+        const E = win.NATAL_ESPIAO;
+        let deitado = 0; // pergunta sem resposta com o inimigo no chão
+        const vigia = setInterval(() => {
+          const aberta = [...doc.querySelectorAll("#optionsList .opt-btn, #acaoChefe .opt-btn")].some((b) => visivel(b) && !b.disabled);
+          if (visivel($("#playScreen")) && E.inimigo.estado === "dead" && aberta) deitado++;
+        }, 30);
+        for (let n = 0; n < 4; n++) {
+          const [ajuda, fimDe] = roteiros[r][n], nome = `${nomes[n]}, ${ajuda}${fimDe ? " e " + fimDe : ""}`;
+          if (visivel($("#marioScreen"))) toca($("#skipToBattleBtn"));
+          await ate(() => visivel($("#pokeMenu")) || visivel($("#questionPanel")), 6000, nome); await espera(300);
+          if (ajuda === "especial") E.carga = 100;
+          if (visivel($("#pokeMenu"))) toca($("#cmdAttack")); await espera(100);
+          const ops = [...doc.querySelectorAll("#optionsList .opt-btn")].filter(visivel);
+          if (ajuda === "erro" && ops.length) { toca(ops.find((b) => b.dataset.correct === "false")); await espera(900); toca($("#nextBtn")); await espera(150); }
+          if (ajuda === "dica" || (ajuda === "erro" && !ops.length)) { toca($("#hintBtn")); await espera(150); }
+          if (ajuda === "especial") { const s = $("#superBtn"); s.scrollIntoView({ block: "center" }); await espera(80); confere(tocavel(s), `${nome}: especial alcançável`); toca(s); await espera(1250); }
+          if (ops.length) toca(ops.find((b) => b.dataset.correct === "true")); else await resolveOrdem();
+          await espera(120);
+          const ultimo = n !== 2, extra = ajuda !== "direto";
+          confere((E.inimigo.estado === "dead") === (ultimo && !extra), `${nome}: ${ultimo && !extra ? "cai na hora" : "continua de pé"}`);
+          if (extra && ultimo) confere(E.inimigo.porUmFio && $("#enemyHpText").textContent === "Quase!" && /Derrubar/.test($("#nextBtn").textContent), `${nome}: vida, texto e botão mostram que falta derrubar`);
+          await espera(1300);
+          if (pausa === `r${r}n${n}:golpe`) fim(nome);
+          $("#nextBtn").scrollIntoView({ block: "center" }); await espera(60); toca($("#nextBtn")); await espera(300);
+          if (extra) {
+            confere(visivel($(".ret-topo")) && E.inimigo.estado !== "dead", `${nome}: reforço com o inimigo de pé`);
+            confere(!sobraLateral().length, `${nome}: reforço cabe na largura`);
+            if (pausa === `r${r}n${n}:reforco`) fim(nome);
+            const vida = E.vidas;
+            if (fimDe === "erra") { await responde(false); confere(E.vidas === vida && E.inimigo.estado !== "dead", `${nome}: errar no reforço não custa coração nem derruba`); }
+            if (fimDe === "pula") {
+              const b = $(".eq-pula"); b.scrollIntoView({ block: "center" }); await espera(80); confere(tocavel(b), `${nome}: pular alcançável`); toca(b);
+              if (ultimo) { await espera(700); confere(E.inimigo.estado === "dead" && visivel($("#playScreen")), `${nome}: cai mesmo pulando`); if (pausa === `r${r}n${n}:queda`) fim(nome); await espera(1100); }
+            } else {
+              await responde(true); if (ultimo) confere(E.inimigo.estado === "dead" && /^0/.test($("#enemyHpText").textContent), `${nome}: a resposta derruba`);
+              await espera(700); if (pausa === `r${r}n${n}:queda`) fim(nome);
+              const b = $("#acaoChefe .eq-segue"); b.scrollIntoView({ block: "center" }); await espera(80); confere(tocavel(b), `${nome}: seguir alcançável (${b.textContent})`); toca(b);
+            }
+            await espera(300);
+          }
+          if (n === 2) await acaoDoChefe();
+        }
+        await ate(() => $("#worldClearModal.open"), 4000, "fim do mundo");
+        clearInterval(vigia);
+        confere(!deitado, `roteiro ${r}: nenhuma pergunta aberta com o inimigo no chão`);
+      }
+    },
     /* Os nove bonecos, como jogador e como chefe, em cada pose: batalha e percurso */
     async bonecos() {
       const so = (p.get("ids") || "1,2,3,4,5,6,7,8,9").split(",").map(Number), par = (i) => so[(so.indexOf(i) + 1) % so.length];
